@@ -99,7 +99,7 @@ the email template (or skip it), set a sensible default in
 
 | Type                  | Source                                | Default email | Auto-watches the doc? |
 |-----------------------|---------------------------------------|---------------|------------------------|
-| `mention`             | `@user` in editor (`routes/helpers/mentions.js`) | on  | yes |
+| `mention`             | `@user` in editor (`routes/helpers/mentions.js`) | on  | no |
 | `comment_on_my_doc`   | new comment on a doc you authored     | on            | (already author)        |
 | `watched_comment`     | new comment on a watched doc          | on            | already watching        |
 | `watched_publish`     | new version published on a watched doc | on           | already watching        |
@@ -128,7 +128,7 @@ accepted. The merge function applies defaults on top of stored values so
 brand-new types get sensible behavior without a migration.
 
 In-app inbox delivery is **always on**. Preferences only control the
-email channel. The bell icon and the `/notifications` page reflect every
+email channel. The sidebar's unread count and the `/notifications` page reflect every
 non-coalesced, non-self alert regardless of email preference.
 
 ---
@@ -137,7 +137,7 @@ non-coalesced, non-self alert regardless of email preference.
 
 The `watches` table is the link between an actor's action and a recipient's
 inbox. A user watches a log or an archive (manually from the doc UI, or
-automatically when they're mentioned). When something happens on a watched
+automatically when they create, save or comment on a document). When something happens on a watched
 resource, the activity helpers iterate watchers and call
 `createNotification()` for each.
 

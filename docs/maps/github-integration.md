@@ -264,6 +264,8 @@ review submission, and issue search straight through, with no local mirror.
 
 `squads.github_org` / `github_team_slug` / `team_sync_at`
 (`init.sql:188-193`, unique on the org+slug pair) bind a squad to a GitHub Team.
+**No route, script or UI writes `github_org` or `github_team_slug`**, so preview
+and sync answer 400 until someone sets both in the database by hand.
 
 `GET /api/squads/:squadId/github-team/preview` (`github.js:2168`) and
 `POST .../sync` (`github.js:2248`), both behind `userCanManageSquad`.
@@ -304,8 +306,8 @@ per-document sync banner (`GitHubSyncBanner.jsx`) and merge dialog
 
 ## Related
 
-- [access-control.md](access-control.md) for why the PR-session ACL write is
-  inert.
+- [access-control.md](access-control.md) for the access model the PR-session
+  grant relies on.
 - [documents-and-collab.md](documents-and-collab.md) for the `ydoc_state = NULL`
   contract every writer here obeys.
 - [data-model.md](data-model.md) for the five GitHub tables.

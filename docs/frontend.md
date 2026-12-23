@@ -77,18 +77,16 @@ in Tiptap, Yjs, lowlight, etc.).
 
 ### `HomePage`
 The initial landing page. Shows the login form (`Login` component) when
-unauthenticated, and the main dashboard (`ArchiveBrowser`) when logged in. Search is
+unauthenticated, and the browse view (`ExploreBrowser`) when logged in. Search is
 the sidebar's "Search or jump to" palette (`SearchPalette`, Ctrl K), on every signed-in page.
 
 ### `ArchivesPage`
-Displays the user's accessible archives. Selecting an archive shows its
-document tree (`PageTree`). Documents can be created, deleted, and
-rearranged here.
+Displays the user's accessible archives and their document trees
+(`ArchiveBrowser`). Documents can be created, deleted, and rearranged here.
 
 ### `ArchiveView`
-Read-only document viewer. Renders the document's `html_content` with
-comment annotations overlaid (`CommentHighlights`). All commenting
-functionality is accessible via the `CommentSidebar`.
+Focused layout for one archive: a page-tree sidebar (`PageTree`) beside an
+embedded `Editor` showing the selected document.
 
 ### `Editor`
 The full collaborative rich text editor. Integrates:
@@ -101,8 +99,10 @@ The full collaborative rich text editor. Integrates:
 - **`@Mention`** Tiptap node + autocomplete
 - **`GitHubCodeEmbed`** / **`GitHubIssueEmbed`** Tiptap nodes
 - **`GitHubSyncBanner`** when the doc is linked to a GitHub file
-- Autosave via `POST /api/save-document` on debounce
-- `ExportMenu` for Markdown / DOCX / PDF download
+- `CommentSidebar`, `CommentHighlights` and `CommentManager` for comments
+- Autosave every 30 seconds while there are unsaved changes, over the WebSocket
+  `save` message, falling back to `POST /api/save-document`
+- `ExportMenu` for Markdown / DOCX / HTML / text / PDF download
 
 ### `WorkspacesPage`
 Manages the organizational hierarchy. Lets workspace owners create/delete
@@ -127,8 +127,8 @@ without a refresh.
 
 ### `NotificationPreferences`
 Per-type email opt-in/out. Loads `GET /api/notifications/preferences` and
-saves with `PUT`. Defaults are merged in client-side so a brand-new user
-sees the right initial state.
+saves with `PUT`. The server merges the defaults, so a brand-new user sees
+the right initial state.
 
 ### `WorkspaceActivity`
 Filterable activity stream for a workspace. Combines log/archive/comment/
@@ -148,12 +148,15 @@ Token validation and new-password entry for the password-reset email flow.
 
 | Hook                       | What it does                                            |
 |----------------------------|---------------------------------------------------------|
-| `useCollab`                | Wires a Tiptap editor to the `/collab/:logId` WebSocket; manages Yjs `Y.Doc`, awareness, remote cursors |
-| `useNotificationChannel`   | Connects to `/notifications-ws`, surfaces unread count + push events for the bell + inbox |
+| `useCollab`                | Wires a Tiptap editor to the `/collab?logId=<id>` WebSocket; manages Yjs `Y.Doc`, awareness, remote cursors |
+| `useNotificationChannel`   | Connects to `/notifications-ws`, surfaces unread count + push events for the sidebar and inbox |
 | `useGitHubLink`            | Tracks pull/push/conflict status for a doc linked to a GitHub file |
 | `useGitHubStatus`          | Whether the current user has an active GitHub OAuth token |
 | `usePresence`              | Subscribes to live presence for a log (active editors with name/avatar/color) |
 | `useClickOutside`          | Closes modals/dropdowns on click outside their referenced element |
+| `useDialog`                | Shared behavior for modal dialogs |
+| `useFirstRun`              | Whether to show the first-run welcome |
+| `useSignedOutTarget`       | Where a signed-out visitor goes (login form or the OIDC issuer) |
 
 ---
 
@@ -184,10 +187,11 @@ Token validation and new-password entry for the password-reset email flow.
 | Component                  | Purpose                                                      |
 |----------------------------|--------------------------------------------------------------|
 | `Std_Layout` (page-layout) | Main page wrapper (sidebar + content area)                   |
-| `ArchiveBrowser`           | Sidebar for browsing archives and their document trees       |
+| `Sidebar`                  | Primary navigation, unread count, archive list, account footer |
+| `ArchiveBrowser`           | Archives page: browse archives and their document trees      |
 | `PageTree`                 | Recursive tree view of logs within an archive                |
-| `ExploreBrowser`           | Browse mode (recent / favorited docs without a query)        |
-| `SearchBox`                | Full-text search input with filter support                   |
+| `ExploreBrowser`           | Browse and search view with sorting and filters              |
+| `SearchPalette`            | "Search or jump to" palette (Ctrl K)                         |
 | `SearchResultItem`         | A single search result card with snippet + highlighting      |
 
 ### GitHub UI
@@ -202,19 +206,18 @@ Token validation and new-password entry for the password-reset email flow.
 ### Notifications & activity
 | Component                  | Purpose                                                      |
 |----------------------------|--------------------------------------------------------------|
-| `NotificationBell`         | Top-bar bell with unread badge; opens a quick dropdown       |
-| `NotificationItem`         | A single notification card (used in dropdown + inbox)        |
+| `NotificationItem`         | A single notification card in the inbox                      |
 | `ActivityItem`             | A single activity-stream entry                               |
 
 ### Account, modals, utility
 | Component                  | Purpose                                                      |
 |----------------------------|--------------------------------------------------------------|
 | `Login`                    | Login / signup form with invite token detection              |
-| `WelcomeSetup`             | Post-signup wizard for first workspace/squad/archive         |
-| `AccountMenu`              | Top-bar dropdown with account links and logout               |
-| `AccountPanel`             | Account settings form sections                               |
+| `WelcomeSetup`             | First-run welcome that points at what the user already has   |
+| `AccountFooter`            | Sidebar footer: account menu and sign-out                    |
+| `AccountMenu`              | The Account page's settings panels                           |
 | `PublishModal`             | Modal for adding a title/notes when publishing a version     |
-| `ExportMenu`               | Dropdown offering Markdown / DOCX / PDF export               |
+| `ExportMenu`               | Dropdown offering the export formats                         |
 | `NewLogModal`              | Create-new-document dialog                                   |
 | `ImageCropModal`           | Avatar crop tool using canvas                                |
 | `ConfirmDialog`            | Generic confirmation modal for destructive actions           |
@@ -229,9 +232,10 @@ managed locally inside components and pages, with data fetched directly via
 `apiFetch()` calls (`src/util.jsx`) to the API. The Tiptap editor maintains
 its own synchronized document state via Yjs.
 
-User preferences (theme, layout, editor mode) are persisted to
-`localStorage` via `src/userPrefs.js` — never written to localStorage
-directly from components.
+Editor mode and font size are persisted to `localStorage` via
+`src/userPrefs.js`. The theme and accent belong to
+`src/lib/appearance-prefs.js`, which keeps them in cookies and `localStorage`.
+Components write `localStorage` through neither route directly.
 
 ---
 

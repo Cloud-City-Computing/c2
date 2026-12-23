@@ -50,7 +50,7 @@ version events are only included if the caller can read them.
       "user_id": 3,
       "actor_name": "alice",
       "actor_avatar": "/avatars/3.webp",
-      "action": "log.published",
+      "action": "log.publish",
       "resource_type": "log",
       "resource_id": 88,
       "metadata": { "version": 7 },
@@ -124,9 +124,10 @@ in a single query.
 }
 ```
 
-`source` is `"manual"` if the user toggled the watch from the UI, or
-`"auto"` (with a tag like `"mention"`) when it was added implicitly by
-another action.
+`source` is `"manual"` if the user toggled the watch from the UI. A watch
+added implicitly carries `"auto_create"` (the user created the document),
+`"auto_edit"` (the user saved it) or `"auto_comment"` (the user commented on
+it). Mentions and replies do not add a watch.
 
 ---
 

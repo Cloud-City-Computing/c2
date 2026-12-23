@@ -11,7 +11,6 @@
 Full-text search across all documents the current user has read access to. Built on MySQL's `FULLTEXT` index over the `logs.title` and `logs.plain_content` columns.
 
 **Authentication.** A session is required: the bearer token from sign-in, or the session cookie. There is no machine credential; a script signs in as a user (see [security.md](../security.md)).
-[`.env.example`](../../.env.example) for the configuration.
 
 ---
 
@@ -76,13 +75,15 @@ Browse/list documents without a keyword — supports the same filters as `/api/s
 
 Reachable with a session, as `/api/search` is (see the Authentication note above).
 
-**Query Parameters:** Same filter params as `/api/search` (`page`, `limit`, `favorites`, `workspaceId`, `squadId`, `archiveId`).
+**Query Parameters:** Same filter params as `/api/search` (`page`, `limit`, `favorites`, `workspaceId`, `squadId`, `archiveId`), plus `sort`: `newest` (default), `oldest`, `title` or `archive`. `limit` defaults to 12 (max 48).
+
+Favorites are filtered in only when `favorites=true` is passed.
 
 ---
 
-## Live Presence in Search
+## Live Presence
 
-Documents that are currently being actively edited by other users include a `presence` array in the response, showing the users connected to that document's WebSocket session. This data comes from the in-memory collaborative editing service.
+Search and browse responses carry no presence data. The client reads it from `GET /api/presence`, which returns `{ success: true, presence: { [logId]: [{ id, name, color, avatar_url }] } }` for the documents being edited that the caller can read. It comes from the in-memory collaborative editing service.
 
 ---
 
@@ -138,7 +139,9 @@ Add a document to favorites.
 
 **Body:** `{ logId }`
 
-Requires read access to the document. Returns `409` if already favorited.
+Requires read access to the document. Adding one that is already a favorite succeeds and changes nothing.
+
+**Response:** `{ success: true }`
 
 ---
 

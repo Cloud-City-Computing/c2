@@ -45,7 +45,7 @@ For things that go wrong, see [troubleshooting.md](./troubleshooting.md).
    │   · one process per database (a per-schema lock)     │
    │   · SMTP is optional; mail degrades if unconfigured  │
    │   · named volume app_public (avatars, doc-images)    │
-   │   · daily activity_log prune                         │
+   │   · webhook worker, daily prunes                     │
    └─────────────────────────┬────────────────────────────┘
                              │ mysql2 pool (10)
                              ▼
@@ -79,7 +79,7 @@ docker compose -f docker-compose-release.yml run --rm app \
 ```
 
 This pulls `ghcr.io/cloud-city-computing/cloud-codex`, pinned by
-`CLOUDCODEX_VERSION` (default `0.14.0`), so nothing is compiled locally and the
+`CLOUDCODEX_VERSION` (default `0.15.0`), so nothing is compiled locally and the
 version does not move under you on the next publish. The published image is
 `linux/amd64`; Apple Silicon runs it under Docker Desktop's emulation.
 
@@ -310,7 +310,7 @@ loopback: join it to this compose project's network, proxy to `app:3000` (or
 
 Requirements the proxy must satisfy:
 
-1. **WebSocket upgrade passthrough.** Both `/collab/:logId` and
+1. **WebSocket upgrade passthrough.** Both `/collab` and
    `/notifications-ws` rely on the HTTP upgrade dance. A proxy that strips
    `Upgrade` / `Connection` headers will silently break collab and
    notifications.
@@ -1010,15 +1010,20 @@ introduce a structured-logging library without discussing first.
 
 ## Background work
 
-There are three scheduled tasks running inside the Node process, all `setInterval`s
-in `server.js`, with no separate worker process or cron container:
+These scheduled tasks run inside the Node process, all on `setInterval`
+timers, with no separate worker process or cron container:
 
 - the outbound webhook delivery worker, which sends queued events every two
   seconds (`services/webhook-worker.js`). An install with no webhook
   subscription runs one short query per tick and sends nothing;
 - the `activity_log` daily prune (rows older than 365 days);
 - the webhook prune, which deletes finished deliveries and unreferenced events
-  older than 30 days, once a day.
+  older than 30 days, once a day;
+- the expired-session prune, once a day;
+- the webhook subscription cache refresh and the sweep that closes WebSockets
+  whose session has ended, every minute.
+
+The three daily prunes also run once, a minute after boot.
 
 If you ever need a true background worker, prefer adding a deliberate
 single-process scheduler (BullMQ-like) over splitting into a second

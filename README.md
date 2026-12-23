@@ -20,9 +20,9 @@
 <p align="center">
   <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Cloud-City-Computing/c2/ci.yml?branch=main&label=CI" />
   <img alt="Release" src="https://img.shields.io/github/v/release/Cloud-City-Computing/c2?label=release" />
-  <img alt="Tests" src="https://img.shields.io/badge/tests-1224%20passing-brightgreen" />
-  <img alt="Coverage (lines)" src="https://img.shields.io/badge/coverage%20(lines)-47%25-yellow" />
-  <img alt="Node" src="https://img.shields.io/badge/node-20.x-339933" />
+  <img alt="Tests" src="https://img.shields.io/badge/tests-4547%20passing-brightgreen" />
+  <img alt="Coverage (lines)" src="https://img.shields.io/badge/coverage%20(lines)-73%25-yellow" />
+  <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D22-339933" />
   <img alt="License" src="https://img.shields.io/badge/license-source--available-blue" />
 </p>
 
@@ -72,13 +72,14 @@ rest with AES-256-GCM).
 archives, archives own documents. Permissions cascade through a 7-step
 resolution that runs in one SQL fragment — admin → archive grants →
 creator → workspace owner → squad role → squad grants → workspace flag.
-Share a single doc with one person, a whole squad, or every member of
+Share an archive with one person, a whole squad, or every member of
 the workspace, without restructuring your org.
 
 **Self-host on one box.** One Node process runs the API, both
 WebSocket servers, and the prod-built frontend. One MySQL container
 holds the data. No message broker, no Redis, no Elasticsearch, no
-external job queue. `docker compose up -d` and you're running.
+external job queue. The [quick start](#quick-start) brings both up with
+Docker Compose.
 
 ---
 
@@ -96,8 +97,8 @@ external job queue. `docker compose up -d` and you're running.
 | Source-available, view & modify the code       | ✓           | ✗            | ✗             | ✓             |
 
 Honest framing: Cloud Codex is opinionated and lean. If you need a
-public-facing wiki, anonymous read access, or SSO beyond Google
-Workspace domain-restriction, this isn't for you. If you want a
+public-facing wiki, anonymous read access, or SAML or more than one
+OIDC issuer for sign-in, this isn't for you. If you want a
 self-hosted spot for a working team to actually write together, it
 probably is.
 
@@ -149,13 +150,13 @@ probably is.
              │                 │                 │
    ┌─────────▼─────────────────▼─────────────────▼─────────────────┐
    │                 Node.js  (single process)                      │
-   │     Express + 18 routers · 2 WebSocket servers                 │
+   │     Express + 20 routers · 2 WebSocket servers                 │
    │     Notifications funnel · Yjs CRDT sync · GitHub proxy        │
    └──────────────────────────┬─────────────────────────────────────┘
                               │ mysql2 pool (10)
    ┌──────────────────────────▼─────────────────────────────────────┐
    │                       MySQL 8  (Docker)                         │
-   │     25 tables · FULLTEXT search · activity log auto-prune       │
+   │     30 tables · FULLTEXT search · activity log auto-prune       │
    └────────────────────────────────────────────────────────────────┘
 ```
 
@@ -183,13 +184,19 @@ answers 503 `migrations` and Docker reports the container unhealthy.
 to start without it, and invitation and password-reset links are built from it.
 
 **Work on the source.** Installs dependencies and runs the dev server with
-hot reload.
+hot reload. Needs Node.js 22 or later.
 
 ```bash
 git clone https://github.com/Cloud-City-Computing/c2.git
 cd c2
 cp .env.example .env   # fill in DB and admin credentials; SMTP is optional
 ./start.sh             # installs deps, starts MySQL, launches dev server
+```
+
+Once MySQL is up, adopt the fresh schema from a second terminal (once):
+
+```bash
+cd cloudcodex && npm run migrate -- --adopt-fresh-install
 ```
 
 Without SMTP the server still starts. Invitations then show a link to copy
@@ -221,7 +228,7 @@ Start with these and the rest flows from there:
 ## Roadmap
 
 Roadmap and known issues live in **GitHub Issues** — see open
-[issues](https://github.com/RhykerWells/c2/issues) and milestones.
+[issues](https://github.com/Cloud-City-Computing/c2/issues) and milestones.
 
 ---
 

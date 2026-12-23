@@ -96,9 +96,9 @@ The SQL fragments that enforce this are
 `readAccessParams(user)` / `writeAccessParams(user)`) in
 [`routes/helpers/ownership.js`](../cloudcodex/routes/helpers/ownership.js).
 
-Write access always requires also having read access (write implies read
-in practice, since write grants are generally given alongside read grants
-by the UI).
+The write fragment does not check any read column or flag: write access is
+resolved on its own. In practice write grants are generally given alongside
+read grants by the UI.
 
 ---
 
@@ -115,7 +115,7 @@ Destructive or management operations on an archive (delete, manage access grants
 
 ## Per-Log Access
 
-Individual logs have their own `read_access` and `write_access` JSON columns as well. These are supplemental per-document grants that sit on top of archive-level access. In practice the UI mainly controls access at the archive level, but the data model supports document-level overrides.
+There is none. The archive is the access boundary. `logs` has `read_access` and `write_access` JSON columns, but no access check reads them, so writing them grants nothing.
 
 ---
 
@@ -171,7 +171,7 @@ When a user is added to a squad, they get a row in `squad_members` with granular
 | `can_delete_version`  | Delete published version snapshots                   |
 | `can_publish`         | Publish a new version snapshot                       |
 
-Flags default to the most restrictive values. When a user is invited, the inviter specifies which flags to grant. Only workspace owners and squad creators can grant `can_manage_members` or invite users as `admin`.
+`can_read` defaults to TRUE and every other flag to FALSE. When a user is invited, the inviter specifies which flags to grant. Only workspace owners and squad creators can grant `can_manage_members` or invite users as `admin`.
 
 ---
 
@@ -198,4 +198,4 @@ When 2FA is enabled on an account:
 
 Both codes travel by email: the login code for email 2FA, and the disable-confirmation code for *either* method. When mail is disabled on the instance, those two paths refuse with `503` rather than issuing a challenge that can never be answered; no token is minted and no code row is written. TOTP login is unaffected. An admin can recover an account locked out this way without touching the database: `POST /api/admin/users/:id/2fa/reset` clears the 2FA method, the TOTP secret, and any outstanding codes or setup/confirm tokens (`docs/api/admin.md`).
 
-On password change, all sessions for that user except the current one are invalidated.
+On an email or password change every session of the user is deleted, the caller's included, and the caller gets a new token ([security.md](security.md)).

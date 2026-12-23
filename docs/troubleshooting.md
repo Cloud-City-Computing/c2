@@ -80,13 +80,15 @@ unreachable SMTP host delays startup by seconds, not minutes.
 ┃   Server exits at startup with "Missing required admin configuration".
 ```
 
-**Cause.** `ADMIN_USERNAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` are not
-all set. The admin super-user is synced from `.env` on every boot — there
-is no way to bootstrap the system without one.
+**Cause.** The message names the unset variables. `ADMIN_EMAIL` is always
+required; `ADMIN_USERNAME` and `ADMIN_PASSWORD` are required while local
+sign-in is on (an OIDC-only instance needs neither). The admin super-user is
+synced from `.env` on every boot, so there is no way to bootstrap the system
+without one.
 
-**Fix.** Set all three in `.env`. Change them later in `.env`, not in the
-app: every boot resets the admin's email and password from `ADMIN_EMAIL` and
-`ADMIN_PASSWORD`.
+**Fix.** Set the named variables in `.env`. Change them later in `.env`, not in
+the app: every boot resets the admin's email, and its password where local
+sign-in is on, from `.env`.
 
 ---
 
@@ -153,10 +155,15 @@ vars in `.env` will not retroactively change MySQL's credentials.
 1. `docker compose ps` — confirm the MySQL container is `healthy`.
 2. `docker logs <mysql-container>` — check for init errors.
 3. If you've been changing `DB_USER`/`DB_PASS` after first boot, the
-   credentials inside the volume don't match. Either reset the user
-   inside MySQL (`make db-shell`, then `ALTER USER`) or — if you don't
-   need the data — remove the volume and start fresh: `docker compose
-   down -v` (this **destroys** all data; back up first).
+   credentials inside the database don't match. Either reset the user
+   inside MySQL as root (`docker compose exec database mysql -uroot -p`, adding
+   `-f <file>` for a production compose file, then `ALTER USER`; `make db-shell` logs in with the `.env` user and password, so
+   it cannot get in here) or, if you don't need the data, start fresh. The
+   production compose files keep data in a named volume, so `docker compose -f
+   <file> down -v` removes it. The dev file keeps it in `./db-data/`, which
+   `down -v` leaves alone: `docker compose down`, then delete that directory
+   (its files belong to the container's MySQL user, so this needs `sudo`).
+   Either way this **destroys** all data; back up first.
 
 ---
 
@@ -374,7 +381,7 @@ recovered.
 ```
 
 **Cause.** A reverse proxy in front of the app is stripping or not
-forwarding the WebSocket upgrade headers. Both `/collab/:logId` and
+forwarding the WebSocket upgrade headers. Both `/collab` and
 `/notifications-ws` rely on `Upgrade: websocket` + `Connection: Upgrade`
 passing through unchanged.
 
@@ -394,19 +401,20 @@ passing through unchanged.
   the WebSockets toggle is on in the dashboard.
 
 Confirm by opening the browser dev console — the WS connection to
-`/collab/:logId` should be `101 Switching Protocols`, not `502` or
+`/collab?logId=...` should be `101 Switching Protocols`, not `502` or
 `400`.
 
 ---
 
 ```
 ┃ ⚠  Symptom
-┃   "/notifications-ws" closes immediately with code 4002 or 403.
+┃   "/notifications-ws" is refused with 403, or closes with 4001 or 4002.
 ```
 
-**Cause.** Either the proxy is rewriting the `Origin` header (so the
-same-origin check in `services/user-channel.js` rejects the upgrade),
-or the client did not send `{type:'auth', token:'…'}` within 5 seconds.
+**Cause.** A 403 means the proxy is rewriting the `Origin` header, so the
+same-origin check in `services/user-channel.js` rejects the upgrade. 4001 means
+the client did not send `{type:'auth', token:'…'}` within 5 seconds. 4002
+means its first message was not a valid auth message.
 
 **Fix.**
 - Make sure your proxy preserves both `Origin` and `Host` so the public
@@ -494,6 +502,6 @@ honours it, defaulting to 3000); set `APP_URL` to match.
 **Cause.** Both are native modules. On Linux you typically need build
 tools (`build-essential`, `python3`), and on macOS Xcode CLI tools.
 
-**Fix.** Install the platform's build tools, then retry. The container
-image already includes them — if you're building images, this only hits
-local installs.
+**Fix.** Install the platform's build tools, then retry. The container image
+(`node:22-slim`) does not include them, so an image build that has to compile
+a native module needs them added in the build stage.

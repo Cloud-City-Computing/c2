@@ -265,7 +265,7 @@ A violation found later is fixed by widening the one directive it needs, with a 
 
 | Scope | Limit |
 | --- | --- |
-| Auth endpoints (sign-in, sign-up, password reset, 2FA verification and confirmations, the Google callback, account changes and their email confirmation, the reader check) | 20 requests / 15 min, one bucket per IP |
+| Auth endpoints (sign-in, sign-up, password reset, 2FA verification and confirmations, the Google callback, account changes and their email confirmation) | 20 requests / 15 min, one bucket per IP |
 | User search (`GET /api/users/search`) | 60 requests / 15 min |
 | WebSocket messages | 60 messages / second |
 

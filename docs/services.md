@@ -9,18 +9,19 @@
 
 # Backend Services
 
-Cloud Codex runs in a single Node process. Five services live alongside the
-Express routers and own the long-lived runtime: real-time collab,
-notifications, the user-scoped WebSocket channel, email delivery, and email
-templates. Plus the MySQL pool and the auth/permission middleware that every
-route depends on.
+Cloud Codex runs in a single Node process. The modules in `services/` live
+alongside the Express routers and own the long-lived runtime. This document
+covers real-time collab, notifications, the user-scoped WebSocket channel,
+email delivery and email templates, plus the MySQL pool and the
+auth/permission middleware that every route depends on. The rest are listed
+under [Other services](#other-services).
 
 ```
        request path           background path
             │                      │
             ▼                      ▼
    ┌────────────────┐    ┌────────────────────┐
-   │ Express routes │    │ services/collab.js │  WS  /collab/:logId
+   │ Express routes │    │ services/collab.js │  WS  /collab?logId=
    │  (HTTP / JSON) │    │  Yjs CRDT sync     │  ──► clients
    └───────┬────────┘    └─────────┬──────────┘
            │                        │ debounced ydoc_state save
@@ -69,7 +70,8 @@ to the same HTTP server instance as the Express API (no separate port).
    ──────                           ──────                          ─────
 
    open WS  ──────────────────────►
-   /collab/:logId?token=…
+   /collab?logId=…
+   {type:'auth', token} ───────────►
                                     validate session token
                                     check archive read access
                                     load or create Y.Doc            ydoc_state
@@ -90,7 +92,9 @@ to the same HTTP server instance as the Express API (no separate port).
                                     ▼ destroy Y.Doc from memory
 ```
 
-1. A client opens a WebSocket to `/collab/:logId?token=<sessionToken>`.
+1. A client opens a WebSocket to `/collab?logId=<id>` (the `Origin` host must
+   match `Host`), then sends `{type:'auth', token:'<sessionToken>'}` as its first
+   message within 5 seconds. The token is never put in the URL.
 2. The server validates the session token and checks that the user has
    **read access** to the archive containing that log.
 3. Write permission is determined and attached to the connection. Read-only
@@ -112,10 +116,10 @@ to the same HTTP server instance as the Express API (no separate port).
   save** (3 seconds of inactivity) that writes the binary CRDT state back
   to `logs.ydoc_state`. This ensures the document can be restored after a
   server restart without losing recent edits.
-- **HTML content** is *not* written to the database by the WebSocket service.
-  Only `ydoc_state` is saved via the collab service. `html_content` is
-  written by the REST `POST /api/save-document` endpoint (triggered by the
-  frontend's autosave) and on publish.
+- The debounced save writes **only** `ydoc_state`. `html_content` is written
+  when a client with write access sends a `save` or `publish` message (the
+  editor's explicit save and autosave go this way), or by the REST
+  `POST /api/save-document` and publish routes when the socket is unavailable.
 
 ### Connection Cleanup
 
@@ -140,8 +144,7 @@ The collab service exposes two functions used by other parts of the server:
 
 - **`getAllPresence()`** — Returns a map of `logId → [{ id, name,
   avatar_url, color }]` for all actively connected documents. Used by the
-  Admin API's telemetry endpoint and by the search/browse APIs to annotate
-  results with live editing indicators.
+  Admin API's telemetry endpoints and by `GET /api/presence`.
 - **`getActiveDocCount()`** — Returns the number of documents currently held
   in memory.
 
@@ -211,7 +214,7 @@ In-app inbox delivery is always on — preferences only control email.
 | `createNotification(args)`                   | The fan-out entrypoint               |
 | `markRead(id, userId)`                       | Idempotent; pushes `{type:'read'}`   |
 | `markAllRead(userId)`                        | Pushes `{type:'read_all'}`           |
-| `getUnreadCount(userId)`                     | Powers the bell badge                |
+| `getUnreadCount(userId)`                     | Powers the unread count              |
 | `listForUser(userId, {limit,before,unreadOnly})` | Cursor-paginated inbox           |
 | `getPrefs(userId)` / `setPrefs(userId,p)`    | Merge with defaults; whitelisted keys|
 
@@ -225,7 +228,7 @@ See [notifications.md](./notifications.md) for the conceptual deep-dive and
 **File:** `cloudcodex/services/user-channel.js`
 
 Push-only WebSocket distinct from the doc-keyed `/collab` channel. A user
-holds **one connection here** regardless of which document they have open;
+holds **one connection here per open tab**, whichever document it shows;
 the notification service uses this channel to deliver inbox updates to all
 of that user's open tabs at once.
 
@@ -396,7 +399,7 @@ Manages the MySQL connection pool and the session token lifecycle.
 ### Connection Pool
 
 Uses `mysql2/promise` with:
-- Pool size: 10 connections
+- Pool size: `DB_POOL_SIZE` connections (default 10, 1 to 100)
 - Infinite queue (`queueLimit: 0`)
 - Waits for a connection to become available rather than failing immediately
 
@@ -425,14 +428,15 @@ statement that actually broke. The connection is always released back to the
 pool. Used by `bootstrapInstance()` in `routes/admin.js` so the first-boot
 workspace/squad/archive/document seed either lands completely or not at all.
 
-#### `generateSessionToken(user, ip, userAgent, { provider })`
+#### `generateSessionToken(user, ip, userAgent, options, context)`
 
 Mints a new session: one row per sign-in, so each device has its own and
 signing out of one leaves the others alone. Returns the raw token and stores
 only its digest, `hashSessionToken(token)` from `services/session-token.js`
-(SHA-256, lowercase hex). `provider` is `'local'` (the default) or `'google'`
-and is recorded in `sessions.auth_provider`. Every row expires 7 days after it
-is minted.
+(SHA-256, lowercase hex). `options.provider` is `'local'` (the default),
+`'google'` or `'oidc'` and is recorded in `sessions.auth_provider`. A local or
+Google row expires 7 days after it is minted. An OIDC row needs an `identityId`
+and expires after `OIDC_SESSION_TTL_HOURS` (default 24).
 
 Tokens are 64-character random alphanumeric strings generated using
 `crypto.getRandomValues`.
@@ -445,7 +449,7 @@ on every authenticated request by the `requireAuth` middleware.
 
 #### `getSessionProvider(sessionToken)`
 
-Returns the session's `auth_provider` (`'local'` or `'google'`), looked up by
+Returns the session's `auth_provider` (`'local'`, `'google'` or `'oidc'`), looked up by
 the digest of its token, or `'local'` when the session is gone or the value
 cannot be a token. update-account and confirm-email read it before they delete
 the caller's session, so the replacement they mint keeps its tag.
@@ -475,6 +479,22 @@ falls back to the session cookie (for OAuth browser redirects):
 
 Must be used after `requireAuth`. Returns `403` if `req.user.is_admin` is
 not true.
+
+## Other services
+
+| Module | What it does |
+|--------|--------------|
+| `identity.js`, `auth-providers.js`, `oidc.js`, `return-to.js` | External sign-in: which local user a verified identity is, which sign-in methods are offered, the OIDC relying party, and the `returnTo` validator |
+| `session-token.js`, `session-cookie.js`, `session-messages.js`, `sessions-oidc-only.js` | Session digests, cookie names, shared session-ended strings, and the OIDC-only boot purge |
+| `sign-out.js`, `id-token-seal.js`, `backchannel-logout.js`, `closed-sessions.js`, `socket-sweep.js` | Sign-out: the issuer's end-session URL, the sealed ID token, back-channel logout, and closing the sockets of ended sessions (swept every minute) |
+| `webhooks.js`, `webhook-target.js`, `webhook-worker.js` | Outbound webhooks: the outbox emit, the SSRF guard and the delivery worker ([api/webhooks.md](./api/webhooks.md)) |
+| `instance-lock.js`, `shutdown.js`, `release-schema.js`, `removed-env.js` | Operations: one process per schema, bounded shutdown, the boot schema check, and warnings for removed variables |
+
+`server.js` also runs three daily prunes (activity older than 365 days, finished
+webhook rows older than 30 days, expired sessions), each also once a minute
+after boot, and refreshes the webhook subscription cache every minute.
+
+---
 
 ## Route Helpers
 

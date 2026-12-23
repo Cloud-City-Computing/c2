@@ -326,8 +326,8 @@ one:
   has no callers**: search results reach the user through `ExploreCard`, so it
   is dead code (see `open-questions.md` B13).
 - **A document's title is a real `<Link>` or `<button>` in every list view**
-  (`ExploreCard`, `LogTreeItem`, `PageTree`'s `TreeItem`, `SearchBox`'s
-  dropdown), while the row or card around it keeps its own `onClick` for the
+  (`ExploreCard`, `LogTreeItem`, `PageTree`'s `TreeItem`, `SearchPalette`'s
+  results), while the row or card around it keeps its own `onClick` for the
   mouse. The title stops propagation so one activation is not counted twice.
   Adding a new list of documents means carrying that pattern, not a bare
   `<div onClick>`: see `open-questions.md` B13 for why.
