@@ -926,7 +926,7 @@ parses each DATETIME as a local-time `Date` in the Node process. Every write of
 these columns is UTC by convention (`UTC_TIMESTAMP(3)` in `services/webhook-worker.js`
 and `routes/webhooks.js`). A
 DATETIME read in a process whose zone is not UTC is therefore off by that zone's
-offset. The image sets no `TZ` (`cloudcodex/Dockerfile`, `node:20-slim` base), so Node
+offset. The image sets no `TZ` (`cloudcodex/Dockerfile`, `node:22-slim` base), so Node
 runs in the container's default zone, UTC unless the host overrides it. Today's
 deployments are correct for that reason, not by design.
 

@@ -38,8 +38,8 @@ exactly where others are working.
 ## Presence Awareness
 
 Live presence indicators show which users are currently viewing or editing each
-log. Avatar badges appear throughout the interface — in the log tree sidebar,
-the editor toolbar, the top navigation bar, and the explore/browse view —
+log. Avatar badges appear in the archive log tree, the editor, and the
+explore/browse view,
 giving squads immediate visibility into who is active. A dedicated presence
 API exposes per-log editing sessions for integration across views.
 
@@ -56,7 +56,7 @@ sessions.
 
 ## Code Syntax Highlighting
 
-Fenced code blocks support syntax highlighting for **25 languages**
+Fenced code blocks support syntax highlighting for **24 languages**
 (JavaScript, TypeScript, Python, Java, C, C++, Go, Rust, Ruby, PHP, SQL, HTML,
 CSS, JSON, YAML, Bash, and more). A language selector dropdown is built into
 each code block, with auto-detection as a fallback. Highlighting renders in
@@ -87,7 +87,9 @@ images.
 
 Images pasted or dropped into the editor are automatically uploaded, processed
 (resized to a maximum of 2048 px, converted to WebP at 85 % quality), and
-served from a dedicated static endpoint with 30-day cache headers.
+served from `/doc-images/` only to their uploader and to readers of a document
+that holds them (`Cache-Control: private, max-age=86400`; `DOC_IMAGES_PUBLIC=1`
+serves them to anyone with the address instead).
 Content-hash deduplication (SHA-256) prevents storing the same image twice.
 Base64 data URIs are extracted on save and re-inlined for self-contained
 exports.
@@ -107,10 +109,9 @@ real time via WebSocket.
 ## @Mentions
 
 Typing `@` inside the editor opens an autocomplete that surfaces squad members
-the user has visibility into. Posting a document with a fresh mention does
-two things automatically: it sends the mentioned user a notification (in-app
-+ email if their preferences allow it) and **adds them as a watcher** on the
-document so they keep getting updates without having to opt in manually.
+the user has visibility into. Posting a document with a fresh mention sends
+the mentioned user a notification (in-app, plus email if their preferences
+allow it). A mention does not add them as a watcher.
 
 ---
 
@@ -119,7 +120,7 @@ document so they keep getting updates without having to opt in manually.
 A user can **watch** a log or an entire archive to be notified about future
 activity (new comments, edits, published versions). Watches are explicit
 (toggled from the document UI) or implicit (added automatically when the user
-is mentioned or replies to a comment). The notification subsystem fans
+creates, saves or comments on a document). The notification subsystem fans
 activity out to all watchers, applying the 60-second coalescing window so
 a flurry of edits does not produce a flurry of inbox entries.
 
@@ -133,8 +134,8 @@ A unified inbox surfaces every alert: mentions, comments on watched docs,
 new versions on watched docs, squad invitations, and watched-archive activity.
 Each notification persists in the database, pushes to the user's open tabs
 over a dedicated WebSocket (`/notifications-ws`), and may also send an email
-based on per-type preferences. A bell icon with an unread badge sits in the
-top navigation bar; the full inbox is at `/notifications`.
+based on per-type preferences. The sidebar's Notifications entry carries an
+unread count; the full inbox is at `/notifications`.
 
 ---
 
@@ -151,8 +152,8 @@ preferences only control the email channel.
 ## Workspace Activity Stream
 
 A scrollable, filterable feed of meaningful events in a workspace: documents
-created/published/restored, comments added/resolved, archive grants changed,
-squad memberships moved. The feed is **access-filtered at query time** through
+created/published/restored, comments added/resolved, squad memberships moved.
+Archive access grants are not recorded. The feed is **access-filtered at query time** through
 the same ownership SQL fragments the rest of the app uses, so a user only
 sees activity on resources they can read. Backed by the `activity_log` table,
 which is auto-pruned daily to a 365-day window.
@@ -230,9 +231,9 @@ files.
 ## GitHub Code, Issue & PR Embeds
 
 `/github/embed/code` and the issue search endpoints feed embedded blocks
-that the editor can pin into a document (`github_embed_refs` records the
-pinned `ref`/`SHA` so the embed stays stable even if the underlying file
-moves). Embeds render with their current state when the document is opened —
+that the editor can pin into a document. The pinned `ref` is kept in the
+document itself (the `github_embed_refs` table exists, but nothing writes it).
+Embeds render with their current state when the document is opened,
 they're not snapshots; they're live references that show pinned content with
 a pointer to "see the current version on GitHub".
 
@@ -255,7 +256,8 @@ linked files are left alone.
 creation for allowed domains. **GitHub OAuth** provides account linking and
 access token exchange used by the GitHub integration. Both providers support
 unlinking flows with lockout prevention, and a provider detection endpoint
-drives a dynamic login UI.
+drives a dynamic login UI. **OIDC** sign-in works with any standard issuer, one
+per instance, including an OIDC-only mode ([sign-in.md](sign-in.md)).
 
 ---
 
@@ -324,10 +326,8 @@ permission to access and are returned with paginated snippet previews.
 ## Favorites
 
 Users can star any document to add it to their personal favorites list. A
-star toggle appears in the editor header on every document. The home page
-displays a dedicated favorites section above the browse view, showing the
-most recently favorited documents as cards with title, archive, author, and
-excerpt. Favorites are scoped per-user and persist across sessions.
+star toggle appears in the editor header on every document and on each browse
+card. The browse view on the home page has a Favorites filter. Favorites are scoped per-user and persist across sessions.
 
 ---
 
@@ -335,7 +335,7 @@ excerpt. Favorites are scoped per-user and persist across sessions.
 
 Users can upload a profile picture (automatically resized to 256 × 256 WebP),
 update their name, email, and password, and customize appearance preferences
-including accent color, editor font size, and default editor mode. Density and the sidebar
+including light or dark theme, accent color, editor font size, and default editor mode. Density and the sidebar
 default were removed (W6-CDX-42); a value an earlier build stored is dropped on load.
 
 An account that signs in through an OIDC issuer keeps its own name, email, password and two-factor in

@@ -219,9 +219,10 @@ example Keycloak or Authentik). The issuer is trusted for **two facts and nothin
 The issuer does not decide what a person may do here. Which local account a
 verified identity is, and whether it may be linked, is decided by the local
 ladder in `services/identity.js`: a linked `(issuer, sub)` signs in, an email
-match links only when the account has no second factor, and nothing creates an
-account. OIDC never auto-creates a user. An issuer that omits `email_verified`
-is refused, because the claim is omitted for an unverified address.
+match links only when the account has no second factor, and a new account is
+created only from an open invitation for the verified email. The issuer account
+alone never creates one. An issuer that omits `email_verified` is refused,
+because the claim is omitted for an unverified address.
 
 The sign-in flow is protected by a signed, ten-minute flow cookie (state, nonce,
 PKCE verifier and the validated `returnTo`), `__Host-oidcFlow` on https. The
@@ -229,8 +230,13 @@ PKCE verifier and the validated `returnTo`), `__Host-oidcFlow` on https. The
 (`services/return-to.js`), and a refused value lands on `/`. Plain `http` is
 accepted for an issuer only on a loopback host. A change of email at the issuer does not change the
 local account's address: sign-in is keyed on `(issuer, subject)`, and password reset keeps mailing the
-address the account holds, so an issuer-side change cannot take over a local account. The ID token is not stored by
-this release; sign-out ending the issuer session is a later change.
+address the account holds, so an issuer-side change cannot take over a local account.
+
+An OIDC session's row keeps the ID token sealed (`sessions.oidc_id_token`, AES-256-GCM with a key derived from
+`OIDC_CLIENT_SECRET` via scrypt), never in the clear. Signing out of an OIDC session ends the local session first;
+`POST /api/logout` then answers an `endSessionUrl` that carries the token as `id_token_hint`, and the browser goes
+there so the issuer ends its own session. If the URL cannot be built (for example the issuer does not answer, or
+the client secret has been rotated since sign-in), only the local session ends and the server logs why.
 
 ## Security Headers
 
@@ -265,7 +271,7 @@ A violation found later is fixed by widening the one directive it needs, with a 
 
 | Scope | Limit |
 | --- | --- |
-| Auth endpoints (sign-in, sign-up, password reset, 2FA verification and confirmations, the Google callback, account changes and their email confirmation, the reader check) | 20 requests / 15 min, one bucket per IP |
+| Auth endpoints (sign-in, sign-up, password reset, 2FA verification and confirmations, the Google and OIDC callbacks, account changes and their email confirmation) | 20 requests / 15 min, one bucket per IP |
 | User search (`GET /api/users/search`) | 60 requests / 15 min |
 | WebSocket messages | 60 messages / second |
 

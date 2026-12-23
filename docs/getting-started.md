@@ -31,10 +31,10 @@ prerequisites through a working application with optional sample data.
 
 - **Linux** or **Windows Subsystem for Linux (WSL)**
 - **Docker** with Compose v2
-- **Node.js** 20 or later
+- **Node.js** 22 or later
 - **npm**
 
-> On Debian/Ubuntu, the included startup script can detect and install missing system packages automatically.
+> On Debian/Ubuntu, the included startup script can detect and install missing system packages automatically. Install Node.js yourself first, though: when Node is missing the script installs 20.x, which is below the required 22.
 
 ---
 
@@ -108,6 +108,8 @@ This script will:
 5. Install npm dependencies
 6. Start the development server on **http://localhost:3000**
 
+The script does not adopt the schema; do that once, as below.
+
 ### Manual setup
 
 If you prefer to start services individually:
@@ -120,11 +122,27 @@ docker compose up -d
 cd cloudcodex
 npm install
 
+# Once, on a new database: record that init.sql already holds every migration
+npm run migrate -- --adopt-fresh-install
+
 # Start the dev server
 npm run dev
 ```
 
 The application will be available at **http://localhost:3000**.
+
+### Adopt the fresh schema (once)
+
+`init.sql` builds the schema on the database's first boot, but nothing records
+which migrations it already contains. Run this once from `cloudcodex/`, after
+MySQL is up (after `./start.sh`, from a second terminal):
+
+```bash
+npm run migrate -- --adopt-fresh-install
+```
+
+Until you do, `/readyz` answers 503 `migrations` and `npm run migrate` refuses
+to apply anything. See [deployment.md](./deployment.md#upgrades) for upgrades.
 
 MySQL is published on **127.0.0.1:3306** only, which the dev server, `make`
 and a `mysql` client on the same machine reach (`DB_HOST=localhost` works).
@@ -143,11 +161,13 @@ all; it never touches an install with any content in it.
 
 ## 4. Load sample data (optional)
 
-A seed script populates the database with a workspace, three squads, eight archives, and ~60 logs of realistic content. This is useful for testing search, pagination, browsing, and collaboration features before creating real content.
+A seed script populates the database with a workspace, three squads, eight archives, and 50 logs of realistic content. This is useful for testing search, pagination, browsing, and collaboration features before creating real content.
 
 ```bash
-mysql -u $DB_USER -p -h 127.0.0.1 c2 < seed.sql
+make seed    # from the repository root; reads the credentials from .env
 ```
+
+Seeding deletes the existing users and content first.
 
 All seed accounts use the password **`password`**.
 
@@ -205,14 +225,14 @@ All seed accounts use the password **`password`**.
 | `OIDC_PROVIDER_NAME` | The label on the sign-in button, "Sign in with <name>" | `SSO` |
 | `OIDC_LINK_BY_VERIFIED_EMAIL` | `1` links an existing account by its verified email when that account has two-factor off; `0` never links by email | `1` (on) |
 | `OIDC_SESSION_TTL_HOURS` | How long an OIDC sign-in lasts, in whole hours | `24` |
-
-The redirect and logout URIs an issuer must register, the provider notes, and the OIDC-only setup are in [sign-in.md](./sign-in.md).
 | `LEGACY_SESSION_COOKIE` | Whether a lone `sessionToken` cookie from before the https session cookie became `__Host-sessionToken` still signs its holder in. Only `0` turns it off (for an https instance sharing its domain with hosts you do not control) | `1` (on) |
 | `AUTH_PROVIDERS` | Sign-in methods to offer, a comma list of `local`, `google` and `oidc`. Leave unset: the server derives it (local, plus Google when configured) and refuses to start on a value that disagrees with the Google variables. A list without `local` is an OIDC-only instance: it must be `oidc` alone, the Google variables must be unset, and local sign-in, sign-up, reset, 2FA and local email change are refused on the server | unset |
 | `GITHUB_CLIENT_ID` | GitHub OAuth application client ID | — |
 | `GITHUB_CLIENT_SECRET` | GitHub OAuth application client secret | — |
 | `NODE_ENV` | `production` serves the built frontend and puts the security headers on every response; the Docker image and `npm run start` set it. In every mode the API accepts the app's own origin, `APP_URL`'s and `CORS_ORIGIN`; outside production it also accepts any `localhost` or `127.0.0.1` origin, for the Vite dev server. `test` switches the rate limiters off | unset (development) |
 | `WEBHOOK_ALLOW_PRIVATE_TARGETS` | `1` lets any webhook reach loopback and private addresses; link-local and metadata addresses are always refused | unset (optional) |
+
+The redirect and logout URIs an OIDC issuer must register, the provider notes, and the OIDC-only setup are in [sign-in.md](./sign-in.md).
 
 ---
 
@@ -248,6 +268,9 @@ Run from the `cloudcodex/` directory:
 | `npm test` | Run the full test suite |
 | `npm run test:watch` | Run tests in watch mode |
 | `npm run test:coverage` | Run tests with code coverage reporting |
+| `npm run test:integration` | Run the opt-in live-MySQL tests ([testing.md](./testing.md)) |
+| `npm run migrate` | Apply pending database migrations |
+| `npm run backfill:doc-images` | Once, when upgrading an install from before per-reader image checks ([deployment.md](./deployment.md#the-document-images-backfill-once)) |
 
 ---
 
@@ -260,3 +283,5 @@ Run from the project root:
 | `make seed` | Load seed data (wipes existing data first) |
 | `make reset-db` | Re-run the init.sql schema then seed |
 | `make db-shell` | Open a MySQL shell in the Docker container |
+| `make backup OUT=<file.tar.gz>` | Back the instance up ([deployment.md](./deployment.md)) |
+| `make restore IN=<file.tar.gz>` | Restore a backup into a stopped stack |

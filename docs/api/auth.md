@@ -136,21 +136,11 @@ was turned on after linking. See `GET /api/oauth/google/callback` in
 
 ### `POST /api/2fa/verify`
 
-Verify an email 2FA code during login.
+Finish a 2FA login. One route serves both methods: the server reads the account's `two_factor_method` and checks an emailed code or a TOTP code accordingly.
 
 **Body:** `{ twoFactorToken, code }`
 
-**Response:** `{ success: true, token, user }` — issues a full session on success.
-
----
-
-### `POST /api/2fa/totp/verify`
-
-Verify a TOTP code during login.
-
-**Body:** `{ twoFactorToken, code }`
-
-**Response:** `{ success: true, token, user }`
+**Response:** `{ success: true, token, user }`, a full session.
 
 ---
 
@@ -180,7 +170,7 @@ Enable two-factor authentication for the current user.
 
 Confirm a TOTP code to complete TOTP setup. Activates TOTP 2FA on the account.
 
-**Body:** `{ code }`
+**Body:** `{ setupToken, code }`
 
 ---
 
@@ -234,11 +224,25 @@ clears any stored TOTP secret.
 
 ---
 
-### `GET /api/me`
+### `GET /api/2fa/status` *(requires auth)*
 
-Returns the current user's profile.
+**Response:** `{ success: true, method, enabled, managed_by }`. `managed_by` is `'oidc'` for a session that signed in through OIDC (the issuer owns the second factor) and `null` otherwise.
 
-**Response:** `{ user: { id, name, email, avatar_url, is_admin, two_factor_method } }`
+---
+
+### `POST /api/get-user`
+
+The current user's profile. Authenticated by the `token` and `userId` in the body, which must belong together.
+
+**Body:** `{ token, userId }`
+
+**Response:** `{ success: true, user: { id, name, email, avatar_url, is_admin }, permissions: { create_squad, create_archive, create_log } }`
+
+---
+
+### `GET /api/permissions` *(requires auth)*
+
+The caller's global permission flags: `{ success: true, permissions }`. `GET` and `PUT /api/permissions/:userId` read and set another user's flags: admins, or the owner of a workspace holding a squad that user belongs to (`GET` also allows yourself).
 
 ---
 

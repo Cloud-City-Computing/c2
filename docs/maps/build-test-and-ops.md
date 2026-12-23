@@ -81,7 +81,7 @@ The Makefile does `include .env` / `export` at the top, so it needs a populated
 root `.env`, and it resolves the container via
 `docker compose ps -q database`.
 
-`init.sql`'s `DROP TABLE IF EXISTS` block now covers all 28 tables, including
+`init.sql`'s `DROP TABLE IF EXISTS` block now covers all 30 tables, including
 `github_links`, `activity_log`, `watches` and `notifications`, which used to be
 missing and made `make reset-db` fail partway on a database that already had
 them. See [data-model.md](data-model.md).
@@ -176,7 +176,7 @@ purpose. The dev file follows suit: its database runs with a development
 password, often on a laptop on a shared network, and everything that uses it
 (`npm run dev`, `make`, `start.sh`'s check, a `mysql` client) is on the same
 machine. `make` goes through `docker exec` and does not use the port at all.
-- `cloudcodex/Dockerfile` is a **two-stage** build on `node:20-slim`: the build
+- `cloudcodex/Dockerfile` is a **two-stage** build on `node:22-slim`: the build
   stage runs `npm ci` and `npm run build`, and the runtime stage runs
   `npm ci --omit=dev`, copies the source, then copies `dist/` across from the
   build stage. `CMD ["node", "server.js"]`: Node is the container's main
@@ -196,7 +196,7 @@ machine. `make` goes through `docker exec` and does not use the port at all.
   out. `tests/image-lifecycle.test.js` pins both.
 - A `HEALTHCHECK` probes `GET /readyz` every 10 s (3 s timeout, 20 s start
   period, 3 retries) with `node -e "fetch(...)"` on `PORT`, because
-  `node:20-slim` has no curl or wget. Healthy means the instance lock is held,
+  `node:22-slim` has no curl or wget. Healthy means the instance lock is held,
   `SELECT 1` answers and every file under the `/migrations` mount is recorded,
   so a fresh volume reads `unhealthy` until the one-time
   `--adopt-fresh-install`. Measured 2026-09-27 on the release compose file with
@@ -336,14 +336,9 @@ fourth, `integration`, is opt-in because it needs a MySQL server:
 | `design` | node | none | `tests/design/**/*.test.js` |
 | `integration` | node | `tests/setup.integration.js`, plus `globalSetup` `tests/integration/global-setup.js` | `tests/integration/**/*.test.js` |
 
-Current state: the default run is **155 files, 3578 tests, all passing** (16
-files and 281 tests of it are `design`, measured 2026-10-11 on
-`track/w6-cdx-29-admin-surfaces`); the integration project is **27 files, 297
-tests, all passing** (measured the same day in a `mysql:8.4.11` container with Node 22
-copied in, the CI root password, and `npm ci` run inside). The older figures were (measured 2026-09-29 on `chore/deps-audit`, the upgraded
-dependencies, with main merged in after W6-CDX-13, against a stock MySQL 8.4.11
-at the server's default isolation and at `READ-COMMITTED`, with MySQL's 8.4.11
-clients on `PATH`).
+Current state: the default run is **205 files, 4547 tests, all passing** (measured
+2026-12-23 on `main`), and `tests/integration/` holds 27 test files (not run for
+that measurement).
 
 The backup file's child-process helpers (`spawn`, `childEnv`, `holdLock`,
 `startServer`, `signIn`, `freePort`, `killChildren` and the boot `ADMIN`) live
@@ -811,7 +806,7 @@ change is wrong.
 
 Helpers in `tests/helpers.js`: `TEST_USER`, `TEST_USER_2`,
 `mockAuthenticated(user)`, `mockUnauthenticated()`, `resetMocks()`. Note there
-is **no `ADMIN_USER`** despite the root `CLAUDE.md` listing one; admin tests
+is **no `ADMIN_USER`**; admin tests
 pass `mockAuthenticated({ ...TEST_USER, is_admin: true })` explicitly.
 
 `tests/setup.frontend.js` adds jest-dom matchers and, after each test, runs
@@ -889,7 +884,7 @@ you raise real coverage, ratchet the threshold up in the same PR; the comment at
 
 ## 6. CI
 
-`.github/workflows/ci.yml`, on push to `main` and on every pull request. Ubuntu, Node 20, npm
+`.github/workflows/ci.yml`, on push to `main` and on every pull request. Ubuntu, Node 22, npm
 cache keyed on `cloudcodex/package-lock.json`, working directory `cloudcodex`:
 
 ```
@@ -1038,11 +1033,11 @@ Verify from a logged-out client rather than trusting the workflow:
 
 ```
 docker logout ghcr.io
-docker pull ghcr.io/cloud-city-computing/cloud-codex:0.14.0
+docker pull ghcr.io/cloud-city-computing/cloud-codex:0.15.0
 ```
 
 `docker-compose-release.yml` consumes the published image instead of building,
-pinned to `${CLOUDCODEX_VERSION:-0.14.0}` so an evaluator's install does not
+pinned to `${CLOUDCODEX_VERSION:-0.15.0}` so an evaluator's install does not
 move under them on the next publish. It also differs from
 `docker-compose-prod.yml` in not publishing 3306 at all: the app reaches MySQL
 over the compose network, and Docker's published ports are a DNAT rule that sits

@@ -1,6 +1,6 @@
 # Data Model Map
 
-28 tables in one MySQL 8 schema, InnoDB throughout. `init.sql` is the canonical
+30 tables in one MySQL 8 schema, InnoDB throughout. `init.sql` is the canonical
 definition; `migrations/` is the incremental path for databases that already
 exist. Both must be kept in sync, and there is a live trap in how `init.sql` is
 re-applied.
@@ -200,7 +200,7 @@ measured on 8.4.11), so the pairing is both a CHECK and a refusal in
 subject)`, `UNIQUE (user_id, issuer)` (one identity per issuer per user), and a
 `utf8mb4_bin` subject, because an OIDC `sub` is case-sensitive. An OIDC session's
 expiry is `OIDC_SESSION_TTL_HOURS` from sign-in, and a rotation keeps the absolute
-expiry (`getSessionProvenance`, `mysql_connect.js:264`). The ID token is not stored.
+expiry (`getSessionProvenance`, `mysql_connect.js`). The raw ID token is never stored; a sealed copy is kept in `sessions.oidc_id_token`.
 
 `password_reset_tokens` is a **five-flow pool**, not a reset table. It also
 stores the short-lived 2FA handoff token issued during login, the TOTP
@@ -333,7 +333,7 @@ it, so each sees the welcome once, including the admin, who previously never
 saw an onboarding flow at all. `routes/first-run.js` is the only writer.
 
 `users.deactivated_at` (`TIMESTAMP NULL`, default `NULL`, `migrations/2026-10-12-user-deactivation.sql`,
-W6-CDX-8) is set by hand until the sync and an admin control arrive. `NULL` is an active user. A set value
+W6-CDX-8) is set by hand: no route writes it. `NULL` is an active user. A set value
 is refused by every sign-in: `validateAndAutoLogin` reads the user `AND deactivated_at IS NULL`,
 `resolveIdentity` answers `account_deactivated` on each oidc and Google rung before any write, `POST /api/login`
 and `POST /api/2fa/verify` refuse after the password or the challenge is proven, and
@@ -364,7 +364,7 @@ Section 4 above for the `user_invitations` columns that drive it.
 
 | Table | Key | Written by | Read by |
 |---|---|---|---|
-| `user_identities` | unique `(issuer, subject)` and unique `(user_id, issuer)` | `services/identity.js` (the OIDC ladder; never links a user with two-factor on by email, creates a user only from an open invitation), `routes/oidc.js` (`last_login_at` by the ladder) | `resolveIdentity` (the `(issuer, subject)` lookup), the reader check by subject (`routes/workspaces.js`), `sessions.identity_id` |
+| `user_identities` | unique `(issuer, subject)` and unique `(user_id, issuer)` | `services/identity.js` (the OIDC ladder; never links a user with two-factor on by email, creates a user only from an open invitation), `routes/oidc.js` (`last_login_at` by the ladder) | `resolveIdentity` (the `(issuer, subject)` lookup), `sessions.identity_id` |
 | `oauth_accounts` | unique `(provider, provider_user_id)` and unique `(user_id, provider)` | `services/identity.js` (Google; never links a user with two-factor on by email), `routes/oauth.js` (GitHub) | `resolveIdentity` (Google subject lookup and the one-Google-row check), `getGitHubToken` (`github.js:54`), team sync identity match |
 | `archive_repos` | unique `(archive_id, repo_full_name)` | `routes/archives.js:765` | bulk import |
 | `github_links` | **unique `(log_id)`** | link CRUD, import, every sync route | status/pull/push/resolve |
@@ -437,13 +437,12 @@ subscription matches an event (`notifications-and-activity.md` section 2a):
   `event_types JSON` (`NULL` means every emitted type), `workspace_id`
   (`NULL` means every workspace), `disabled_reason`, and the per-subscription
   backoff state `consecutive_failures` and `paused_until`.
-  `chk_webhook_subscriptions_secret` is `(source = 'env') = (secret IS NULL)`:
-  the env row's secret lives only in `WEBHOOK_SECRET`, and an admin row always
-  has one. **An admin row's secret is stored in plaintext**, write-only through
+  `chk_webhook_subscriptions_secret` is `(source = 'env') = (secret IS NULL)`,
+  so an admin row always has one. `env` rows are legacy: the 0.15.0 migration
+  deleted them and nothing writes or sends one. **An admin row's secret is stored in plaintext**, write-only through
   the API (deferred by the spec: whoever holds a dump can sign events to that
-  one receiver). `workspace_id` has **no FK on purpose**: the env row names a
-  workspace by number, and deleting that workspace must not delete the
-  subscription. `created_by` is `SET NULL`.
+  one receiver). `workspace_id` has **no FK on purpose**: deleting a workspace
+  must not delete the subscription. `created_by` is `SET NULL`.
 - **`webhook_events`**: the outbox. `id BIGINT` is the envelope's `sequence`,
   `event_uuid CHAR(36)` (unique) its `id`, and `body MEDIUMBLOB` the exact bytes
   every delivery sends, so a retry is byte-identical. `occurred_at DATETIME(3)`
@@ -617,7 +616,7 @@ fails if any host bind mount in the prod or release file loses its label.
 
 `make reset-db` (`Makefile:19-22`) pipes `init.sql` then `seed.sql` into the
 running container. `init.sql`'s `DROP TABLE IF EXISTS` list (`init.sql:12-37`)
-now covers all 28 tables (`doc_images` joined it with its table, and the three
+now covers all 30 tables (`doc_images` joined it with its table, and the three
 webhook tables share one multi-table `DROP` on its first line). It used to omit `github_links`, `activity_log`,
 `watches` and `notifications`, whose `CREATE TABLE` statements don't use
 `IF NOT EXISTS`, so `reset-db` failed partway through with a duplicate-table

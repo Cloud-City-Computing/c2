@@ -30,7 +30,8 @@ down in `cloudcodex/`. **Run all `npm` commands from `cloudcodex/`.**
 ```
 c2/                              ← repo root (Docker, docs, SQL, Make)
 ├── docker-compose.yaml          ← dev: MySQL only
-├── docker-compose-prod.yml      ← prod: MySQL + app
+├── docker-compose-prod.yml      ← prod: MySQL + app, built from ./cloudcodex
+├── docker-compose-release.yml   ← prod: MySQL + app, the published image
 ├── docker-compose.linux.yml     ← native-Linux :Z override for the dev file (not WSL)
 ├── Makefile                     ← seed, reset-db, db-shell, backup, restore
 ├── start.sh                     ← one-shot dev bootstrap
@@ -40,6 +41,7 @@ c2/                              ← repo root (Docker, docs, SQL, Make)
 ├── docs/                        ← human-facing architecture docs
 │   └── maps/                    ← file:line-cited deep maps, READ THESE FIRST
 ├── .github/workflows/ci.yml     ← audit, lint, test, coverage, build; push to main + every PR
+├── .github/workflows/release.yml ← vX.Y.Z tag: re-verify, publish the image
 └── cloudcodex/                  ← the Node application
     ├── app.js                   ← Express app (middleware, route mounting)
     ├── server.js                ← entry point (verifies SMTP + admin, WS attach)
@@ -54,11 +56,15 @@ c2/                              ← repo root (Docker, docs, SQL, Make)
     │   ├── comments.js, search.js, favorites.js, admin.js,
     │   ├── oauth.js, github.js, avatars.js, doc-images.js,
     │   ├── doc-images-serve.js (the /doc-images mount), upload.js,
-    │   ├── notifications.js, activity.js, watches.js
+    │   ├── notifications.js, activity.js, watches.js,
+    │   ├── oidc.js, first-run.js, health.js (/healthz, /readyz), webhooks.js
     ├── middleware/              ← auth.js (requireAuth, requireAdmin), permissions.js,
     │                              forwarded-for.js (the untrusted-proxy warning)
     ├── services/                ← collab.js (Yjs WS), user-channel.js (inbox WS),
-    │                              notifications.js, email.js, email-templates.js
+    │                              notifications.js, email*.js, webhook*.js,
+    │                              identity/oidc/session*/sign-out*, instance-lock,
+    │                              shutdown, release-schema, socket-sweep
+    ├── scripts/                 ← migrate.js, backfill-doc-images.js
     ├── src/                     ← React frontend
     │   ├── App.jsx              ← router + lazy-loaded pages
     │   ├── pages/               ← full-page components
@@ -66,10 +72,12 @@ c2/                              ← repo root (Docker, docs, SQL, Make)
     │   ├── extensions/          ← custom Tiptap nodes (Mention, GitHub embeds)
     │   ├── hooks/               ← useCollab, usePresence, useClickOutside,
     │   │                          useGitHubStatus.jsx, useGitHubLink,
-    │   │                          useNotificationChannel
-    │   ├── lib/githubDiff.js    ← diff3 merge, imported by the BACKEND too
+    │   │                          useNotificationChannel, useDialog,
+    │   │                          useFirstRun, useSignedOutTarget
+    │   ├── lib/                 ← small client modules; githubDiff.js (diff3 merge)
+    │   │                          is imported by the BACKEND too
     │   ├── util.jsx             ← apiFetch + API wrappers — USE THIS for new calls
-    │   ├── userPrefs.js         ← localStorage prefs + theme constants
+    │   ├── userPrefs.js         ← localStorage editor prefs + accent constants
     │   ├── editorUtils.js       ← editor-specific helpers
     │   └── codex.css            ← --cx- theme bindings over the vendored primitives
     ├── vendor/cloud-city-design/ ← vendored design package, pinned by checksum; NEVER edit here
@@ -86,7 +94,7 @@ file only summarises. Start at [docs/maps/README.md](docs/maps/README.md).
 | Map | Read it when |
 |---|---|
 | `request-lifecycle.md` | boot order, middleware stack, sessions, WS upgrades, error handling, health probes, the instance lock, shutdown |
-| `access-control.md` | **any permission work**, the 7-clause fragments and the four other permission systems |
+| `access-control.md` | **any permission work**, the 7-clause fragments and the six other permission systems |
 | `documents-and-collab.md` | the editor, Yjs, dual-state storage, versions |
 | `github-integration.md` | anything under `routes/github.js` |
 | `notifications-and-activity.md` | notifications, activity log, watches, mentions |
@@ -126,8 +134,10 @@ alone needs an accepted `Origin` (`requireOriginForCookieWrites` in `app.js`).
 policy)` in `services/identity.js`: a provider route verifies the protocol and
 hands over claims plus a policy, and gets back a user id or a named refusal.
 Google and OIDC are its callers (the `oidc` branch is `resolveOidcIdentity`). Do not
-write a second account ladder in a route. OIDC never creates an account. `parseAuthProviders()` in the same file validates `AUTH_PROVIDERS` at
-boot (unset means today's set).
+write a second account ladder in a route. OIDC creates an account only from an
+open invitation for the verified email. `parseAuthProviders()`
+(`services/auth-providers.js`, re-exported by `identity.js`) validates
+`AUTH_PROVIDERS` at boot (unset means today's set).
 
 **Sign-out** (W6-CDX-6): `POST /api/logout` returns an `endSessionUrl` for an OIDC session, carrying the
 ID token sealed by `services/id-token-seal.js` as `id_token_hint`. `POST /api/auth/oidc/backchannel-logout`
@@ -148,7 +158,8 @@ not exist. `docs/maps/access-control.md` has the full resolution table.
 
 ### Documents & editor: `routes/documents.js`, `src/pages/Editor.jsx`, `services/collab.js`
 Logs (documents) have **dual-state storage**: `html_content` (human-readable,
-written by REST saves and exports) and `ydoc_state` BLOB (binary CRDT state for
+written by explicit save and publish over REST or the collab socket, imports,
+GitHub pull and version restore) and `ydoc_state` BLOB (binary CRDT state for
 live sync restore), plus `markdown_content` for lossless GitHub round-tripping.
 The Yjs WebSocket server in `services/collab.js` debounces saves on a 3-second
 window, and that autosave writes **only** the blob. `html_content` updates on
@@ -182,8 +193,9 @@ one outbox event (`webhook_events`, the exact body bytes) and its deliveries
 for eight document and archive actions, **only when a cached subscription
 matches**, so an install with none adds no query to any change. It never
 throws. Every receiver URL goes through `checkWebhookTarget` (the SSRF
-guard); do not build a second check. A subscription's secret is never
-stored; it is returned only once, on creation or rotation. Contract:
+guard); do not build a second check. A subscription's secret is stored as
+written (the worker signs with it) and the API returns it only once, on
+creation or rotation. Contract:
 `docs/api/webhooks.md`; mechanism: `docs/maps/notifications-and-activity.md`
 section 2a. The delivery worker (`services/webhook-worker.js`, W6-CDX-14) sends them from
 an in-process tick every two seconds: one head per subscription, leased, in order; the
@@ -211,8 +223,9 @@ Export: DOCX (`html-to-docx`), HTML, Markdown (`turndown`), plain text, PDF
 
 ### Search & browse: `routes/search.js`
 MySQL FULLTEXT index on `logs(title, plain_content)`. No external search
-service. `/browse` returns recent + favorited documents for users with no
-query. **Do not propose Elasticsearch/Meilisearch/etc. without a strong reason.**
+service. `/browse` is a paginated list of every log the user can read, newest
+first by default, with optional sort and filters (favorites only when
+`favorites=true`). **Do not propose Elasticsearch/Meilisearch/etc. without a strong reason.**
 
 ### Favorites: `routes/favorites.js`
 Per-user mark/unmark/list/check.
@@ -243,10 +256,13 @@ startup (see `server.js`): created, or an existing admin's email and password
 reset, and **never promoted** from an existing non-admin account, which boot
 refuses and logs (`docs/maps/access-control.md` section 6).
 
-### User preferences: `src/userPrefs.js`
-Editor mode (WYSIWYG vs Markdown), accent color, editor font size. Density and the sidebar default were removed (W6-CDX-42).
-Stored in localStorage. New preferences go through `loadUserPrefs` /
-`saveUserPrefs` and `applyPrefsToDOM` — don't write to localStorage directly.
+### User preferences: `src/userPrefs.js`, `src/lib/appearance-prefs.js`
+`userPrefs.js` holds editor mode (WYSIWYG vs Markdown) and editor font size in
+localStorage. Density and the sidebar default were removed (W6-CDX-42). New
+preferences go through `loadUserPrefs` / `saveUserPrefs` and `applyPrefsToDOM`;
+don't write to localStorage directly. The light/dark theme and the accent belong
+to `appearance-prefs.js` (cookies `cc_suite_theme` / `cc_suite_accent` plus
+localStorage).
 
 ## Critical architectural decisions (don't undo without discussing)
 
@@ -264,7 +280,8 @@ Stored in localStorage. New preferences go through `loadUserPrefs` /
    column. No external index.
 4. **Invite-only signup**. The `users` table is never written without a valid
    invite token, an admin action, or an OAuth flow with a valid provider config.
-   OIDC sign-in links an existing account, or refuses; it never creates one.
+   OIDC sign-in links an existing account, creates one only from an open
+   invitation for the verified email, or refuses.
 5. **OAuth tokens encrypted at rest** with AES-256-GCM, key derived from
    `GITHUB_CLIENT_SECRET` via scrypt. Never log raw tokens. Rotating that secret
    invalidates every stored token, there is no key version and no re-encryption
@@ -281,7 +298,8 @@ Stored in localStorage. New preferences go through `loadUserPrefs` /
 7. **Per-router error handlers.** Each router ends with
    `router.use(errorHandler)`; `app.js` mounts no global handler, so a router
    that forgets it leaks Express's default HTML stack trace. `routes/github.js`
-   deliberately uses its own instead.
+   deliberately uses its own instead. `app.js` ends with a JSON 404 for any
+   unmatched `/api` path, so mount a new router above it.
 
 ## Gotchas that have already cost time
 
@@ -306,9 +324,20 @@ Each is expanded, with citations, in the map named after it.
   `scripts/migrate.js` is closed: never append a new migration to it, or
   `--baseline` will mark it applied without running it. In containers the runner
   goes through `docker compose ... run --rm app`, never `exec`.
-- **`make reset-db` is not a clean reset.** `init.sql`'s DROP list omits four
-  tables (`github_links`, `activity_log`, `watches`, `notifications`) whose
-  CREATEs lack `IF NOT EXISTS`, so it aborts partway on an existing database.
+- **The dev database is a bind mount** (`./db-data/`), so
+  `docker compose down -v` does not give a fresh one
+  (`docs/maps/open-questions.md` B9). A new one also needs
+  `npm run migrate -- --adopt-fresh-install` once, or `/readyz` stays 503.
+- **A column a route reads can go in `RELEASE_COLUMNS`**
+  (`services/release-schema.js`), so an unmigrated database refuses to boot and
+  names the migration.
+- **The inline theme script in `index.html` is allowed by hash.** Production
+  sends a strict CSP (`app.js`), so editing that script means updating
+  `theme-boot-hash.js`, and a new external script or connect origin is blocked.
+- **A release tag must match two versions**: `cloudcodex/package.json` and the
+  default image tag in `docker-compose-release.yml`, or `release.yml` fails.
+- **`start.sh` installs Node 20.x when Node is missing**, below the required
+  22. Install Node 22 first.
 - **Coverage thresholds are per-glob and CI enforces them.** Adding an uncovered
   branch to a high-threshold file fails the build even when every test passes.
 - **Backend tests queue `c2_query` mocks in call order.** Adding a query to a
@@ -339,6 +368,7 @@ npm run test:integration     # opt-in live-MySQL project (needs IT_DB_ROOT_PASSW
 npm run migrate              # apply pending migrations/*.sql
 npm run migrate -- --adopt-fresh-install  # once, on a database init.sql built
 npm run migrate -- --baseline             # once, on a pre-runner install
+npm run backfill:doc-images  # once, on an install from before per-reader image checks
 ```
 
 From the repo root:
@@ -416,8 +446,9 @@ ESLint (`eslint.config.js`) is the source of truth. Notable rules:
 - `no-console: warn (allow: [error])` — **never `console.log` in committed
   code**. Use `console.error` for errors with the project format:
   `` `[${new Date().toISOString()}] ${req.method} ${req.path}:` `` plus the error.
-- `no-alert` — **don't use `window.alert`** (a couple of legacy disables exist
-  in `pages/Editor.jsx` and `pages/GitHubPage.jsx` — don't add more).
+- `no-alert`: **don't use `window.alert`** (a few legacy disables exist in
+  `pages/Editor.jsx`, `pages/GitHubPage.jsx` and
+  `components/GitHubSyncBanner.jsx`; don't add more).
 - `no-implicit-coercion` — no `!!x` or `+x` shortcuts.
 - `react/jsx-no-useless-fragment`, `react/self-closing-comp` — clean JSX.
 - `react/jsx-handler-names` — handler props are `onFoo`, handlers are `handleFoo`.
@@ -489,7 +520,8 @@ New files match this pattern. Update the year only if the file is genuinely new.
   proxies by address (loopback, and the gateway of the network the
   production compose files pin to 172.29.0.0/16; never 172.17.0.1, which
   every IPv6 client of `docker run -p` arrives as), never a range, and a hop
-  count, `true` or an over-wide range is refused at boot
+  count, `true` or an over-wide range is refused at boot unless the operator
+  sets `TRUST_PROXY_ALLOW_HOP_COUNT=true`
   (GHSA-9fmx-frrf-xxmq). Do not relax either, do not unpin the network, and
   keep every published port on loopback by default (`APP_BIND`, `DB_BIND`;
   `tests/compose-ports.test.js`).
@@ -510,7 +542,8 @@ New files match this pattern. Update the year only if the file is genuinely new.
   migration file's SQL runs from the pre-runner state and lands on exactly
   the schema `init.sql` builds. A new migration needs its undo in
   `tests/integration/pre-runner-state.js`. Rows are never present during
-  that upgrade, so a migration's data handling is not exercised.
+  that upgrade, so a migration's data handling needs its own test (see
+  `tests/integration/remove-sibling-connection.test.js`).
 - Tests mirror the source tree:
   - `routes/foo.js` → `tests/routes/foo.test.js`
   - `services/foo.js` → `tests/services/foo.test.js`
@@ -549,14 +582,17 @@ Before claiming a change is done:
 
 1. `npm run lint` — clean, no new warnings.
 2. `npm test` — green.
-3. New env vars added to `.env.example` with a comment, and an entry in
-   `cloudcodex/env-contract.js` (`tests/env-contract.test.js` fails without one).
+3. New env vars added to `.env.example` with a comment, an entry in
+   `cloudcodex/env-contract.js` and a row in the Environment Variables table of
+   `docs/getting-started.md` (`tests/env-contract.test.js` fails without them).
    A `default` entry also needs a test that reads its value through
    `contractDefault('<NAME>')` and is listed in that test's `DEFAULT_PROVEN_IN`.
 4. New required dependencies added to `package.json` (and code-split in
    `vite.config.js` if they're heavy frontend libs — see `manualChunks`).
 5. Any new SQL columns/tables added as a migration in `migrations/` AND as
    part of `init.sql`. Both must stay in sync.
+   A change to configuration, schema, HTTP API or cookies also gets an upgrade
+   note in `CHANGELOG.md` (`docs/stability.md`).
 6. Any new admin-visible feature documented in the relevant `docs/*.md`.
 7. Any change to architecture, data flow, a lifecycle, or a public surface
    reflected in the matching `docs/maps/*.md` **in the same PR**. A map that no

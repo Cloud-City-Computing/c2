@@ -229,9 +229,9 @@ Called from the REST publish route and from the collab WebSocket publish message
 
 ### 3c. Archive ownership: `isArchiveOwner`
 
-`ownership.js:76-91`. A *narrower* check than write access, used for
+`ownership.js`. A *narrower* check than write access, used for
 destructive and administrative verbs. Admin, archive creator, workspace owner
-(by email), or squad member with `role = 'owner'`. Note it does **not** honour
+(`workspaces.owner_id`), or squad member with `role = 'owner'`. Note it does **not** honour
 `can_write` or the JSON grant arrays: someone with full write access on an
 archive still cannot delete it or change its ACLs.
 
@@ -559,8 +559,8 @@ in `services/auth-providers.js`, and the contract kind is `required-with-local`)
 
 **The OIDC-only-mode rules, in one place (W6-CDX-8).** A list without `local` is OIDC-only mode
 (`services/auth-providers.js`, `parseAuthProviders` at `:86`). Local sign-in is refused by `requireLocalSignIn`
-(`middleware/auth.js:175`) on every route that is a local human sign-in, with 404 before any read. Google
-sign-in is refused by `requireProviderOffered` (`middleware/auth.js:187`). The account update refuses an email or
+(`requireLocalSignIn`, `middleware/auth.js`) on every route that is a local human sign-in, with 404 before any read. Google
+sign-in is refused by `requireProviderOffered` (`middleware/auth.js`). The account update refuses an email or
 password change with 403. A session whose `auth_provider` is not `oidc` is refused by `validateAndAutoLogin`
 (`mysql_connect.js`), and the boot purges those rows (`services/sessions-oidc-only.js:18`). An invitation admits a
 verified email in one transaction (`services/identity.js:216`, `createFromInvitation`, reached from step 3 of the
