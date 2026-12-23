@@ -491,8 +491,8 @@ not true.
 | `instance-lock.js`, `shutdown.js`, `release-schema.js`, `removed-env.js` | Operations: one process per schema, bounded shutdown, the boot schema check, and warnings for removed variables |
 
 `server.js` also runs three daily prunes (activity older than 365 days, finished
-webhook rows older than 30 days, expired sessions), each also once a minute
-after boot, and refreshes the webhook subscription cache every minute.
+webhook rows older than 30 days, expired sessions). All three also run once, a
+minute after boot. It also refreshes the webhook subscription cache every minute.
 
 ---
 

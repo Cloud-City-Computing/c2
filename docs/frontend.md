@@ -235,7 +235,7 @@ its own synchronized document state via Yjs.
 Editor mode and font size are persisted to `localStorage` via
 `src/userPrefs.js`. The theme and accent belong to
 `src/lib/appearance-prefs.js`, which keeps them in cookies and `localStorage`.
-Components write `localStorage` through neither route directly.
+Components never write `localStorage` directly; they go through one of those two modules.
 
 ---
 
