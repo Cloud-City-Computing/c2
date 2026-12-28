@@ -79,7 +79,7 @@ docker compose -f docker-compose-release.yml run --rm app \
 ```
 
 This pulls `ghcr.io/cloud-city-computing/cloud-codex`, pinned by
-`CLOUDCODEX_VERSION` (default `0.15.0`), so nothing is compiled locally and the
+`CLOUDCODEX_VERSION` (default `0.16.0`), so nothing is compiled locally and the
 version does not move under you on the next publish. The published image is
 `linux/amd64`; Apple Silicon runs it under Docker Desktop's emulation.
 
@@ -484,9 +484,9 @@ instance at a time, each with its own user.
 
 **Applying migrations is a deliberate step on every upgrade path, including the
 published image.** Bumping `CLOUDCODEX_VERSION` and running
-`docker compose up -d` starts a newer app against an older schema, and it boots
-cleanly before throwing 500s on whatever column it expects and cannot find.
-`init.sql` will not save you: MySQL executes `docker-entrypoint-initdb.d` only
+`docker compose up -d` starts a newer app against an older schema, and it then
+refuses to listen, naming the column or key it cannot find and the migration
+that adds it. `init.sql` will not save you: MySQL executes `docker-entrypoint-initdb.d` only
 when it initialises an **empty** data directory, so on an existing `db_data`
 volume it is skipped entirely.
 

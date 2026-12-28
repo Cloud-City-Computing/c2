@@ -242,7 +242,7 @@ The current user's profile. Authenticated by the `token` and `userId` in the bod
 
 ### `GET /api/permissions` *(requires auth)*
 
-The caller's global permission flags: `{ success: true, permissions }`. `GET` and `PUT /api/permissions/:userId` read and set another user's flags: admins, or the owner of a workspace holding a squad that user belongs to (`GET` also allows yourself).
+The caller's global permission flags: `{ success: true, permissions }`. `GET /api/permissions/:userId` reads a user's flags: yourself, admins, or the owner of a workspace holding a squad that user belongs to. `PUT /api/permissions/:userId` sets them and is admins only, because the flags apply across the whole instance.
 
 ---
 

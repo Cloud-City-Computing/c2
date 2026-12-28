@@ -93,7 +93,7 @@ Registered user accounts. Self-registration is invite-only (see `user_invitation
 | `created_at`         | TIMESTAMP                            |                                              |
 | `deactivated_at`     | TIMESTAMP NULL                       | Set on a deactivated account, which gets no session |
 
-**Relationships:** Has many `user_identities`, `sessions`, `oauth_accounts`, `permissions`, `squad_members`, `notifications`, `watches`.
+**Relationships:** Has many `user_identities`, `sessions`, `oauth_accounts`, one `permissions` row, many `squad_members`, `notifications`, `watches`.
 
 ---
 
@@ -265,12 +265,12 @@ A team or group within a workspace. Squads own archives.
 
 ### `permissions`
 
-Global per-user permissions for top-level actions.
+Global per-user permissions for top-level actions. One row per user, enforced by `uq_permissions_user`.
 
 | Column            | Type            | Notes                                         |
 |-------------------|-----------------|-----------------------------------------------|
 | `id`              | INT AUTO_INCREMENT PK |                                         |
-| `user_id`         | INT FK → users  | ON DELETE CASCADE                             |
+| `user_id`         | INT FK → users  | UNIQUE, ON DELETE CASCADE                     |
 | `create_squad`    | BOOLEAN         | Can create squads in a workspace the user is inside |
 | `create_archive`  | BOOLEAN         | Can create archives in a squad of a workspace the user is inside |
 | `create_log`      | BOOLEAN         | Defaults to TRUE — can create documents       |
@@ -774,6 +774,7 @@ each compose file. The current set:
 | `2026-10-15-invitation-grants-admin.sql` | `user_invitations.grants_admin` (dropped again by 2026-10-17) |
 | `2026-10-16-invitation-revoked.sql` | `user_invitations.revoked_at` (dropped again by 2026-10-17) |
 | `2026-10-17-remove-sibling-connection.sql` | expires revoked and admin-granting invitations, deletes `env` webhook subscriptions, drops `grants_admin` and `revoked_at` |
+| `2026-10-18-permissions-one-row-per-user.sql` | `UNIQUE (user_id)` on `permissions`; deletes all but each user's newest row first |
 
 > **Rule:** any column or table added as a migration must also be present
 > in `init.sql`. Both must stay in sync — fresh installs and existing
