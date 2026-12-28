@@ -46,7 +46,6 @@ Each row names the release, what changed for an existing install, and where the 
 | 0.13.0 | Session cookie is `__Host-sessionToken` on https, `LEGACY_SESSION_COOKIE` keeps the older name working; a cookie-authenticated write needs an accepted `Origin`; `AUTH_PROVIDERS` without `local` refuses local sign-in | CHANGELOG 0.13.0, "Breaking changes and upgrade notes" |
 | 0.14.0 | Sidebar shell; the top bar, footer and tab bar are gone; the density preference is removed | CHANGELOG 0.14.0, "Breaking changes" |
 | 0.15.0 | Suite mode, the machine credential, the environment webhook and the `OIDC_ACCOUNT_URL` link are removed; seven routes answer 404; `user_invitations.grants_admin` and `revoked_at` are dropped by a migration | CHANGELOG 0.15.0, "Removed", and [deployment.md](deployment.md#upgrading-to-0150-the-suite-connection-is-removed) |
+| 0.16.0 | Only admins may `PUT /api/permissions/:userId` (a workspace owner now gets 403); a migration leaves one `permissions` row per user and the app refuses to start without it; a blank `SMTP_FROM` now names the host in `APP_URL` | CHANGELOG 0.16.0 |
 
-Changes after 0.15.0 are listed in the CHANGELOG under the release that ships them. Unreleased, on the standalone
-track: a blank `SMTP_FROM` now names the host in `APP_URL` (`Cloud Codex <noreply@<APP_URL host>>`) instead of a
-vendor's domain; an install that sends mail from the old default must set `SMTP_FROM` to keep its sender.
+Changes after 0.15.0 are listed in the CHANGELOG under the release that ships them.

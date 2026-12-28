@@ -12,6 +12,18 @@ initialises an empty data directory.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-28
+
+A security release: a revoked global permission now stays revoked, only administrators can change global
+permissions, and production dependencies are upgraded past the current `npm audit` advisories.
+
+**Upgrading from 0.15.0 runs one migration, and the app will not start until it has run.** Take a dump, stop the
+app and update your checkout (the runner reads `migrations/` from it). **Review the affected accounts before you
+migrate**, with the query in the header of `migrations/2026-10-18-permissions-one-row-per-user.sql`. Then run
+`npm run migrate` from `cloudcodex/` (in a container:
+`docker compose -f <your compose file> run --rm app npm run migrate`), start the app, and check every account's
+global permissions in Admin, Users. The Security entries below say why.
+
 ### Security
 
 - **Revoking a global permission now takes effect.** `permissions` had no unique key on `user_id`, so saving in
@@ -1717,7 +1729,9 @@ build toolchain.
 
 Initial public pre-release.
 
-[Unreleased]: https://github.com/Cloud-City-Computing/c2/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/Cloud-City-Computing/c2/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/Cloud-City-Computing/c2/compare/v0.15.0...v0.16.0
+[0.15.0]: https://github.com/Cloud-City-Computing/c2/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/Cloud-City-Computing/c2/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/Cloud-City-Computing/c2/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/Cloud-City-Computing/c2/compare/v0.11.0...v0.12.0
