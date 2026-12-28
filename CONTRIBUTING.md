@@ -82,7 +82,7 @@ scope for unit tests today.
 cd cloudcodex
 
 npm run lint          # must be clean — CI fails otherwise
-npm test              # 2533 tests today: backend, frontend and design
+npm test              # backend, frontend and design
 npm run test:coverage # if your change touches a glob with a per-glob
                       # threshold (see vitest.config.js)
 npm run test:integration  # if your change touches schema, migrations or SQL
@@ -140,7 +140,8 @@ should understand the motivation in two minutes. Mention:
 
 - The user-visible change (or "no user-visible change" if it's
   refactor / test / docs)
-- New env vars, if any (also add to `.env.example`)
+- New env vars, if any (also add to `.env.example`, `cloudcodex/env-contract.js`
+  and the table in `docs/getting-started.md`; a test checks all three)
 - Any migration added (also added to `init.sql`)
 - Areas that need extra eyes if the change touches access control,
   the editor, the collab WS, or the auth flow

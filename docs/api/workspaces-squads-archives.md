@@ -156,31 +156,43 @@ Only workspace owners and squad creators can grant `can_manage_members` or invit
 
 ### `GET /api/squads/:id/invitations`
 
-List pending invitations for a squad. Requires management access.
+List pending invitations for a squad. Requires squad management access.
+
+**Response:** `{ success: true, invitations }`
 
 ---
 
-### `POST /api/squads/:id/invitations/:invitationId/respond`
+### `GET /api/invitations`
 
-Accept or decline a squad invitation.
+The caller's own pending squad invitations.
 
-**Body:** `{ action: 'accept' | 'decline' }`
-
-On accept, the user is added to `squad_members` with the permissions specified in the invitation.
+**Response:** `{ success: true, invitations }`
 
 ---
 
-### `PATCH /api/squads/:id/members/:memberId`
+### `POST /api/invitations/:id/accept` and `POST /api/invitations/:id/decline`
 
-Update a member's permission flags or role. Requires squad management access.
+Answer a squad invitation. Only the invited user can. On accept, the user is added to `squad_members` with the role and permissions in the invitation.
+
+---
+
+### `DELETE /api/invitations/:id`
+
+Cancel a pending invitation. Requires squad management access.
+
+---
+
+### `PUT /api/squads/:id/members/:userId`
+
+Update a member's permission flags or role. `:userId` is the member's user id, not the membership row id. Requires squad management access. A squad owner cannot be modified, and you cannot modify yourself.
 
 **Body:** Any combination of the boolean permission flags or `role`.
 
 ---
 
-### `DELETE /api/squads/:id/members/:memberId`
+### `DELETE /api/squads/:id/members/:userId`
 
-Remove a member from the squad. Requires management access; cannot remove squad owners.
+Remove a member from the squad. `:userId` is the user id. Requires management access; cannot remove squad owners.
 
 ---
 
@@ -305,13 +317,17 @@ which repos the user picks from when linking a single doc.
 
 List repos linked to an archive.
 
-**Response:** `{ success: true, repos: [{ id, repo_full_name, repo_owner, repo_name, linked_by, linked_at }] }`
+**Response:** `{ success: true, repos: [{ id, repo_full_name, repo_owner, repo_name, default_branch, docs_path, auto_link_imports, linked_at, linked_by_name }] }`
 
 ### `POST /api/archives/:archiveId/repos` *(archive ownership required)*
 
 Link a GitHub repository to the archive.
 
-**Body:** `{ repoFullName: "owner/repo-name" }`
+**Body:** `{ repoFullName: "owner/repo-name", repoOwner: "owner", repoName: "repo-name", defaultBranch?, docsPath?, autoLinkImports? }`
+
+The first three are all required. `defaultBranch` defaults to `main`, `docsPath` to `docs`, and `autoLinkImports` to `true`.
+
+**Response:** `201` with `{ success: true, repoLinkId }`; `409` if the repo is already linked.
 
 ### `DELETE /api/archives/:archiveId/repos/:repoId` *(archive ownership required)*
 

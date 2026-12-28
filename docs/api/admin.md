@@ -210,24 +210,60 @@ Revoke/cancel an invitation.
 
 ### `GET /api/admin/presence`
 
-Returns real-time data about active WebSocket connections from the collaborative editing service.
+Returns who is connected to the collaborative editing service and what they are editing.
 
 **Response**
 
 ```json
 {
   "success": true,
-  "presence": {
-    "activeDocuments": 3,
-    "totalConnections": 7,
-    "documents": {
-      "42": [
-        { "id": 1, "name": "alice", "color": "#4a90e2" }
-      ]
+  "activeDocCount": 1,
+  "onlineUsers": [
+    {
+      "id": 1,
+      "name": "alice",
+      "avatar_url": "/avatars/1.webp",
+      "editing": [{ "logId": 42, "title": "Incident Runbook", "archive_name": "Ops Runbooks" }]
+    }
+  ],
+  "sessions": {
+    "42": {
+      "title": "Incident Runbook",
+      "archive_name": "Ops Runbooks",
+      "archive_id": 7,
+      "users": [{ "id": 1, "name": "alice", "color": "#4a90e2", "avatar_url": "/avatars/1.webp" }]
     }
   }
 }
 ```
+
+### `GET /api/admin/stats`
+
+`{ success: true, stats }` with `userCount`, `workspaceCount`, `squadCount`, `archiveCount`, `logCount`, `pendingInviteCount`, `onlineUserCount` and `activeDocCount`.
+
+---
+
+## Admin Flag and Squads
+
+### `PUT /api/admin/users/:id/admin`
+
+**Body:** `{ is_admin }`. Grants or revokes the admin flag. `400` for your own account.
+
+### `GET /api/admin/squads`
+
+Every squad with its workspace, creator, `member_count` and `archive_count`.
+
+### `GET /api/admin/squads/:id/members`
+
+**Response:** `{ success: true, squad, members }`, where `squad` is the squad's name.
+
+### `PUT /api/admin/squads/:id/members/:userId`
+
+**Body:** any of `role` (`member`, `admin`, `owner`) and the seven permission flags.
+
+### `DELETE /api/admin/squads/:id/members/:userId`
+
+Remove a member from a squad.
 
 ---
 

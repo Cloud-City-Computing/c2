@@ -1,16 +1,17 @@
 # Cloud Codex — Testing Guide
 
 Vitest 4 + Supertest for backend, Vitest 4 + jsdom + Testing Library for frontend.
-The two suites run as separate Vitest **projects** so a single `npm test` (or
-`npm run test:coverage`) runs both with the right environment for each. A third,
-opt-in project, `integration`, runs `tests/integration/` against a live MySQL
+The suites run as separate Vitest **projects** so a single `npm test` (or
+`npm run test:coverage`) runs each with the right environment: `backend`,
+`frontend` and `design` (the vendored design gates). A fourth, opt-in project,
+`integration`, runs `tests/integration/` against a live MySQL
 server (see [Live-MySQL integration tests](#live-mysql-integration-tests)).
 
 ## Running tests
 
 ```bash
-npm test                 # both suites, no coverage
-npm run test:watch       # watch mode (both)
+npm test                 # the three default projects, no coverage
+npm run test:watch       # watch mode (the same three)
 npm run test:backend     # node project only — routes / middleware / services / helpers
 npm run test:frontend    # jsdom project only — src/* utilities, hooks, components
 npm run test:coverage    # full suite with v8 coverage and threshold check
@@ -63,7 +64,8 @@ tests/
 │   ├── webhooks-schema.test.js ← the webhook tables' CHECKs, unique keys and cascade, written directly
 │   ├── webhooks-worker.test.js ← the delivery worker against a real receiver: order, leases, outcomes, the send-time guard
 │   ├── webhooks-order.test.js ← outbox ids allocated in commit order: an emit waits for the order lock
-│   └── webhooks-cap.test.js ← the 50-subscription cap, at the limit, through the admin API
+│   ├── webhooks-cap.test.js ← the 50-subscription cap, at the limit, through the admin API
+│   └── …                   ← more files (sessions, sign-out, identities, OIDC, ...); list the directory
 ├── routes/                 ← per-route HTTP integration tests (Supertest)
 ├── middleware/             ← middleware unit tests
 ├── services/               ← service-layer tests (email, notifications, collab)

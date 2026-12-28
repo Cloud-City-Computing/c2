@@ -66,7 +66,7 @@ page as `?before=…`.
 ### `GET /api/notifications/unread-count`
 
 Returns the number of unread notifications for the caller. Powers the
-top-bar bell badge.
+unread count in the sidebar.
 
 **Response:** `{ success: true, count: 3 }`
 

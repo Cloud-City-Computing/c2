@@ -57,15 +57,16 @@
 | [sign-in.md](./sign-in.md) | Local accounts, Google, and OIDC: the redirect URIs, the settings, and provider notes |
 | [features.md](./features.md) | Detailed descriptions of every feature |
 | [architecture.md](./architecture.md) | System overview, design decisions, project structure, tech stack |
-| [database.md](./database.md) | Complete MySQL schema reference — 25 tables, columns, indexes, relationships, migrations list |
+| [database.md](./database.md) | Complete MySQL schema reference: 30 tables, columns, indexes, relationships, migrations list |
 | [access-control.md](./access-control.md) | Layered access control — 7-priority resolution flowchart |
 | [services.md](./services.md) | Collab WebSocket, notifications, user-channel WS, email, DB module, middleware |
 | [notifications.md](./notifications.md) | Notifications subsystem — funnel, coalescing, triggers, preferences |
 | [frontend.md](./frontend.md) | React app routing, pages, hooks, components, build setup |
 | [security.md](./security.md) | Defense-in-depth model — auth, sanitization, encryption, headers, rate limiting |
-| [testing.md](./testing.md) | Two default Vitest projects plus an opt-in live-MySQL one, per-glob coverage thresholds |
+| [testing.md](./testing.md) | Three default Vitest projects plus an opt-in live-MySQL one, per-glob coverage thresholds |
 | [deployment.md](./deployment.md) | Production operations — Docker Compose, TLS, backups, upgrades, logs |
 | [troubleshooting.md](./troubleshooting.md) | Common setup/runtime failures and the fix for each |
+| [stability.md](./stability.md) | What is promised across releases, and the breaking changes so far |
 
 ## Specs (`specs/`)
 
@@ -87,13 +88,13 @@ change the code, covering the wiring, the invariants, and the traps.
 | Map | Covers |
 |----------|---------|
 | [maps/request-lifecycle.md](./maps/request-lifecycle.md) | Boot order, middleware stack, session resolution, WebSocket upgrades, error handling |
-| [maps/access-control.md](./maps/access-control.md) | The 7-clause SQL fragments, their param contract, and the four secondary permission systems |
+| [maps/access-control.md](./maps/access-control.md) | The 7-clause SQL fragments, their param contract, and the six secondary permission systems |
 | [maps/documents-and-collab.md](./maps/documents-and-collab.md) | Dual-state storage, the Yjs protocol, every writer of document content, versions |
 | [maps/github-integration.md](./maps/github-integration.md) | Token crypto, the 5-state sync machine, embeds, PR sessions, team sync |
 | [maps/notifications-and-activity.md](./maps/notifications-and-activity.md) | Activity taxonomy, auto-watch, fan-out, the notification funnel, the inbox WebSocket |
-| [maps/data-model.md](./maps/data-model.md) | All 25 tables, ACL columns, the generated search column, `init.sql` vs `migrations/` |
+| [maps/data-model.md](./maps/data-model.md) | All 30 tables, ACL columns, the generated search column, `init.sql` vs `migrations/` |
 | [maps/frontend-architecture.md](./maps/frontend-architecture.md) | Routes, lazy chunks, the `util.jsx` API layer, hooks, preferences, lint rules |
-| [maps/build-test-and-ops.md](./maps/build-test-and-ops.md) | Dual-root layout, Docker topologies, the three Vitest projects (one live-MySQL), coverage thresholds, CI |
+| [maps/build-test-and-ops.md](./maps/build-test-and-ops.md) | Dual-root layout, Docker topologies, the four Vitest projects (one live-MySQL), coverage thresholds, CI |
 | [maps/open-questions.md](./maps/open-questions.md) | Dead code paths and suspected defects found while writing the maps |
 
 

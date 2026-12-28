@@ -2,7 +2,7 @@
 ╔════════════════════════════════════════════════════════════════════════════╗
 ║                                                                            ║
 ║   DATABASE                                                                 ║
-║   MySQL 8 schema: 28 tables modelling the workspace → log hierarchy.       ║
+║   MySQL 8 schema: 30 tables modelling the workspace → log hierarchy.       ║
 ║                                                                            ║
 ╚════════════════════════════════════════════════════════════════════════════╝
 ```
@@ -46,7 +46,7 @@ The database models a **workspace → squad → archive → log** hierarchy with
                        ├── github_pr_sessions
                        └── favorites
 
-   users  ──< sessions / oauth_accounts / permissions
+   users  ──< sessions / oauth_accounts / user_identities / permissions
           ──< user_invitations / password_reset_tokens / two_factor_codes
           ──< notifications  ──┐
           ──< watches  ────────┤  fan-out paths from
@@ -76,7 +76,7 @@ Top-level organizational container, owned by a single user. Workspaces can only 
 
 ### `users`
 
-Registered user accounts. User creation is invite-only (see `user_invitations`).
+Registered user accounts. Self-registration is invite-only (see `user_invitations`); external sign-in can also create accounts ([sign-in.md](sign-in.md)).
 
 | Column               | Type                                 | Notes                                        |
 |----------------------|--------------------------------------|----------------------------------------------|
@@ -89,9 +89,11 @@ Registered user accounts. User creation is invite-only (see `user_invitations`).
 | `totp_secret`        | VARCHAR(64)                          | TOTP shared secret (only set when TOTP is enabled) |
 | `is_admin`           | BOOLEAN                              | Super-admin flag; synced from `.env` on startup |
 | `notification_prefs` | JSON                                 | Per-type email opt-in/out (NULL = use defaults from `services/notifications.js`) |
+| `onboarded_at`       | TIMESTAMP NULL                       | When the first-run welcome was seen          |
 | `created_at`         | TIMESTAMP                            |                                              |
+| `deactivated_at`     | TIMESTAMP NULL                       | Set on a deactivated account, which gets no session |
 
-**Relationships:** Has many `sessions`, `oauth_accounts`, `permissions`, `squad_members`, `notifications`, `watches`.
+**Relationships:** Has many `user_identities`, `sessions`, `oauth_accounts`, `permissions`, `squad_members`, `notifications`, `watches`.
 
 ---
 
@@ -125,6 +127,25 @@ Links a Cloud Codex user to an external OAuth provider (Google or GitHub).
 
 ---
 
+### `user_identities`
+
+One row per (issuer, subject), linking a user to an OIDC issuer's account.
+
+| Column                 | Type                  | Notes                                     |
+|------------------------|-----------------------|-------------------------------------------|
+| `id`                   | INT AUTO_INCREMENT PK |                                           |
+| `user_id`              | INT FK → users        | ON DELETE CASCADE                         |
+| `issuer`               | VARCHAR(255)          | `utf8mb4_bin`                             |
+| `subject`              | VARCHAR(255)          | The issuer's `sub`, `utf8mb4_bin` (case-sensitive) |
+| `email_at_link`        | VARCHAR(255)          | Address when the identity was linked      |
+| `email_at_last_signin` | VARCHAR(255) NULL     |                                           |
+| `created_at`           | TIMESTAMP             |                                           |
+| `last_login_at`        | TIMESTAMP NULL        |                                           |
+
+**Unique constraints:** `(issuer, subject)` and `(user_id, issuer)`.
+
+---
+
 ### `sessions`
 
 Active login sessions, one row per sign-in. Tokens are 64-character cryptographically random strings, and only their SHA-256 digest is stored.
@@ -133,14 +154,19 @@ Active login sessions, one row per sign-in. Tokens are 64-character cryptographi
 |------------------|-----------------|----------------------------------------|
 | `id`             | CHAR(64) PK     | SHA-256 of the session token, lowercase hex; never the token itself |
 | `user_id`        | INT FK → users  | ON DELETE CASCADE                      |
-| `auth_provider`  | VARCHAR(16)     | The flow that minted it: `local` or `google` (CHECK). NOT NULL with no default |
+| `auth_provider`  | VARCHAR(16)     | The flow that minted it: `local`, `google` or `oidc` (CHECK). NOT NULL with no default |
+| `identity_id`    | INT FK → user_identities | Set for `oidc` sessions only (CHECK); ON DELETE CASCADE |
+| `provider_sid`   | VARCHAR(255) NULL | The issuer's `sid`, for back-channel logout |
+| `oidc_id_token`  | TEXT NULL       | The sealed ID token sent as `id_token_hint`; `oidc` sessions only |
 | `ip_address`     | VARCHAR(45)     | IPv4 or IPv6                           |
 | `user_agent`     | TEXT            |                                        |
 | `created_at`     | TIMESTAMP       |                                        |
+| `signed_in_at`   | TIMESTAMP NULL  | When the person signed in; a session rotation keeps it |
+| `rotated_from`   | CHAR(64) NULL   | Digest of the session this one replaced |
 | `last_active_at` | TIMESTAMP       | Updated on each authenticated request |
-| `expires_at`     | TIMESTAMP       | 7 days after sign-in, never extended   |
+| `expires_at`     | TIMESTAMP       | 7 days after sign-in (`OIDC_SESSION_TTL_HOURS`, default 24, for `oidc`), never extended |
 
-**Indexes:** `user_id`, `expires_at`. **Constraints:** `chk_sessions_auth_provider`.
+**Indexes:** `user_id`, `expires_at`, `provider_sid`, `rotated_from`. **Constraints:** `chk_sessions_auth_provider`.
 
 > Every sign-in inserts its own row, so each device has its own session and signing out of one leaves the others signed in. Nothing refreshes a row in place; expired rows are deleted by a daily prune in `server.js`. Added by `migrations/2026-09-27-session-per-sign-in.sql`, which also hashed the rows already stored.
 
@@ -199,7 +225,7 @@ Short-lived 6-digit codes sent by email for the email-based 2FA flow.
 
 ### `user_invitations`
 
-Admin-issued email invitations required for new account creation.
+Admin-issued email invitations required to sign up with a password (and for OIDC to create an account).
 
 | Column       | Type                    | Notes                                             |
 |--------------|-------------------------|---------------------------------------------------|
@@ -207,6 +233,9 @@ Admin-issued email invitations required for new account creation.
 | `email`      | VARCHAR(255)            | Target email; must match at signup                |
 | `token`      | CHAR(64) UNIQUE         | Included in the invitation link                   |
 | `invited_by` | INT FK → users          | ON DELETE CASCADE                                 |
+| `squad_id`   | INT NULL FK → squads    | ON DELETE SET NULL; squad the new account joins   |
+| `role`       | ENUM('member', 'admin', 'owner') | Squad role, default `member`             |
+| `can_read` … `can_publish` | BOOLEAN      | The seven squad flags; only `can_read` defaults to TRUE |
 | `expires_at` | TIMESTAMP               | 7-day expiry                                      |
 | `accepted`   | BOOLEAN                 | Marked TRUE when account is created               |
 | `created_at` | TIMESTAMP               |                                                   |
@@ -224,6 +253,11 @@ A team or group within a workspace. Squads own archives.
 | `name`         | TEXT NOT NULL           |                                 |
 | `created_at`   | TIMESTAMP               |                                 |
 | `created_by`   | INT FK → users          | ON DELETE SET NULL              |
+| `github_org`   | VARCHAR(255) NULL       | GitHub Team binding; no route or UI writes it |
+| `github_team_slug` | VARCHAR(255) NULL   | GitHub Team binding; no route or UI writes it |
+| `team_sync_at` | TIMESTAMP NULL          | Last team sync                  |
+
+**Unique constraint:** `(github_org, github_team_slug)`.
 
 **Relationships:** Has many `squad_members` and `archives`.
 
@@ -231,14 +265,14 @@ A team or group within a workspace. Squads own archives.
 
 ### `permissions`
 
-Global per-user permissions for top-level actions. One row per user.
+Global per-user permissions for top-level actions.
 
 | Column            | Type            | Notes                                         |
 |-------------------|-----------------|-----------------------------------------------|
 | `id`              | INT AUTO_INCREMENT PK |                                         |
 | `user_id`         | INT FK → users  | ON DELETE CASCADE                             |
-| `create_squad`    | BOOLEAN         | Can create squads in any workspace            |
-| `create_archive`  | BOOLEAN         | Can create archives in any squad              |
+| `create_squad`    | BOOLEAN         | Can create squads in a workspace the user is inside |
+| `create_archive`  | BOOLEAN         | Can create archives in a squad of a workspace the user is inside |
 | `create_log`      | BOOLEAN         | Defaults to TRUE — can create documents       |
 
 > Admins bypass all permission checks. Workspace owners also bypass permission checks within their workspace.
@@ -305,6 +339,7 @@ A collection of related documents. Archives are the primary organizational unit 
 | `write_access_squads`    | JSON ARRAY        | Squad IDs whose members inherit write access                    |
 | `read_access_workspace`  | BOOLEAN           | If TRUE, all members of the parent workspace can read           |
 | `write_access_workspace` | BOOLEAN           | If TRUE, all members of the parent workspace can write          |
+| `system`                 | BOOLEAN           | Hidden archive (GitHub PR sessions), excluded from browsing     |
 
 > Access is layered: direct user grants → squad membership grants → workspace-wide flag. Archive creators and squad/workspace owners always have full access regardless of the JSON arrays. See [Access Control](./access-control.md) for full details.
 
@@ -321,6 +356,9 @@ Links a GitHub repository to an archive for the GitHub integration feature.
 | `repo_full_name`| VARCHAR(255)       | e.g. `owner/repo-name`          |
 | `repo_owner`    | VARCHAR(255)       |                                 |
 | `repo_name`     | VARCHAR(255)       |                                 |
+| `default_branch`| VARCHAR(255)       | Default `main`                  |
+| `docs_path`     | VARCHAR(500)       | Default `docs`                  |
+| `auto_link_imports` | BOOLEAN        | Default TRUE                    |
 | `linked_by`     | INT FK → users     | ON DELETE CASCADE               |
 | `linked_at`     | TIMESTAMP          |                                 |
 
@@ -347,12 +385,12 @@ An individual document (referred to as a "log" in the data model). This is the c
 | `updated_at`        | TIMESTAMP           | Auto-updated on every change                                          |
 | `updated_by`        | INT FK → users      | ON DELETE SET NULL                                                    |
 | `version`           | INT DEFAULT 0       | Incremented each time a version is published                          |
-| `read_access`       | JSON ARRAY          | Per-log read grants (user IDs); supplemental to archive-level access  |
-| `write_access`      | JSON ARRAY          | Per-log write grants                                                  |
+| `read_access`       | JSON ARRAY          | Written for PR-session logs; no query reads it, so it grants nothing |
+| `write_access`      | JSON ARRAY          | Same: access is decided by the archive                               |
 
 **Full-text index:** `FULLTEXT (title, plain_content)` — used by the search API for fast, relevance-ranked queries.
 
-> `ydoc_state` is written by the collaborative editing service every few seconds while a document is being actively edited. `html_content` is written on explicit save or publish events.
+> `ydoc_state` is written by the collaborative editing service after 3 seconds without edits. `html_content` is written on explicit save or publish events.
 
 ---
 
@@ -369,6 +407,9 @@ Links a specific GitHub file to a log, enabling live file sync. One link per log
 | `file_path`   | VARCHAR(500)       | Path within the repo (e.g. `docs/guide.md`)   |
 | `branch`      | VARCHAR(255)       |                                                |
 | `file_sha`    | VARCHAR(64)        | Last known SHA from GitHub; used for edit checks |
+| `base_sha`    | VARCHAR(64)        | Merge base of the last pull or push            |
+| `last_pulled_at`, `last_pushed_at` | TIMESTAMP NULL |                          |
+| `sync_status` | ENUM('clean', 'remote_ahead', 'local_ahead', 'diverged', 'conflict') | Default `clean` |
 | `linked_by`   | INT FK → users     | ON DELETE CASCADE                              |
 | `linked_at`   | TIMESTAMP          |                                                |
 | `updated_at`  | TIMESTAMP          |                                                |
@@ -387,6 +428,7 @@ Published version snapshots of a document's HTML content.
 | `title`        | VARCHAR(255)       | Optional human-readable version label           |
 | `notes`        | TEXT               | Optional release notes (up to 5000 chars)       |
 | `html_content` | MEDIUMTEXT         | Snapshot of document HTML at publish time       |
+| `github_release_id`, `github_tag_name`, `github_target_repo` | BIGINT, VARCHAR | Set when publishing also made a GitHub release |
 | `created_at`   | TIMESTAMP          |                                                 |
 | `created_by`   | INT FK → users     | ON DELETE SET NULL                              |
 | `read_access`  | JSON ARRAY         | Future use; currently mirrors the parent log    |
@@ -423,17 +465,19 @@ Threaded annotations on a document, optionally anchored to a text selection.
 | `log_id`         | INT FK → logs                                           | ON DELETE CASCADE                    |
 | `user_id`        | INT FK → users                                          | ON DELETE CASCADE                    |
 | `content`        | TEXT NOT NULL                                           | Up to 10,000 characters              |
-| `tag`            | ENUM('comment', 'suggestion', 'question', 'issue', 'note') | Defaults to `'comment'`           |
+| `tag`            | ENUM('comment', 'suggestion', 'question', 'issue', 'note', 'pr_review') | Defaults to `'comment'`; `pr_review` marks mirrored PR comments |
 | `status`         | ENUM('open', 'resolved', 'dismissed')                   | Defaults to `'open'`                 |
 | `selection_start`| INT                                                     | Character offset anchor start        |
 | `selection_end`  | INT                                                     | Character offset anchor end          |
 | `selected_text`  | TEXT                                                    | Copy of the selected text (up to 500 chars) |
+| `external_kind`  | ENUM('pr_file_line', 'pr_general', 'issue_thread') NULL | GitHub origin of a mirrored comment  |
+| `external_ref`, `external_id` | VARCHAR                                    | Where it sits on GitHub, and its id  |
 | `resolved_by`    | INT FK → users                                          | ON DELETE SET NULL                   |
 | `resolved_at`    | TIMESTAMP NULL                                          |                                      |
 | `created_at`     | TIMESTAMP                                               |                                      |
 | `updated_at`     | TIMESTAMP                                               |                                      |
 
-**Indexes:** `(log_id)`, `(log_id, status)`.
+**Indexes:** `(log_id)`, `(log_id, status)`, `(external_kind, external_ref)`.
 
 ---
 
@@ -500,7 +544,8 @@ within a 60-second window per (user, type, resource).
 
 Subscription rows linking a user to a log or archive. Activity events on a
 watched resource fan out to per-user `notifications` rows. Created manually
-from the document UI or automatically (e.g. when a user is mentioned).
+from the document UI, or automatically when a user creates, saves or comments
+on a document.
 
 | Column          | Type                  | Notes                                  |
 |-----------------|-----------------------|----------------------------------------|
@@ -508,7 +553,7 @@ from the document UI or automatically (e.g. when a user is mentioned).
 | `user_id`       | INT FK → users        | ON DELETE CASCADE                      |
 | `resource_type` | VARCHAR(30)           | `'log'` or `'archive'`                 |
 | `resource_id`   | INT                   |                                        |
-| `source`        | VARCHAR(20)           | `'manual'` or `'auto'` (e.g. `'mention'`) |
+| `source`        | VARCHAR(20)           | `'manual'`, `'auto_create'`, `'auto_edit'` or `'auto_comment'` |
 | `created_at`    | TIMESTAMP             |                                        |
 
 **Unique constraint:** `(user_id, resource_type, resource_id)` — one row
@@ -520,8 +565,8 @@ per (user, resource).
 ### `activity_log`
 
 Workspace-scoped chronological feed of meaningful events: documents
-created/published/restored, comments added/resolved, archive grants
-changed, squad memberships moved. Read access is filtered at query time
+created/published/restored, comments added/resolved, squad memberships moved.
+Archive access grants are not recorded. Read access is filtered at query time
 via `routes/helpers/ownership.js`. Auto-pruned daily by `server.js` —
 entries older than 365 days are removed.
 
@@ -531,7 +576,7 @@ entries older than 365 days are removed.
 | `workspace_id`  | INT                   | Always present                              |
 | `squad_id`      | INT                   | Optional                                    |
 | `user_id`       | INT FK → users        | ON DELETE CASCADE; actor                    |
-| `action`        | VARCHAR(50)           | e.g. `log.published`, `comment.resolved`    |
+| `action`        | VARCHAR(50)           | e.g. `log.publish`, `comment.resolve`       |
 | `resource_type` | VARCHAR(30)           | `log`, `archive`, `comment`, `version`, `squad` |
 | `resource_id`   | INT                   |                                             |
 | `metadata`      | JSON                  | Free-form per-action detail                 |
@@ -553,7 +598,7 @@ by an instance admin through `/api/admin/webhooks` (`source = 'admin'`). The
 |------------------------|-----------------------|---------------------------------------------|
 | `id`                   | INT AUTO_INCREMENT PK |                                             |
 | `url`                  | VARCHAR(2048)         | The receiver, checked by the SSRF guard     |
-| `secret`               | VARCHAR(255)          | Admin rows only, never returned by the API |
+| `secret`               | VARCHAR(255)          | Stored as written (admin rows); the API returns it only on create and rotate |
 | `source`               | VARCHAR(8)            | `env` (legacy, unsent) or `admin` (CHECK)   |
 | `enabled`              | BOOLEAN               | Default TRUE                                |
 | `event_types`          | JSON                  | `NULL` = every emitted type, else an array  |
@@ -606,9 +651,9 @@ the delivery worker (`services/webhook-worker.js`). `attempts` counts failed sen
 
 ### `github_embed_refs`
 
-Tracks every GitHub embed (code snippet, issue, pull request, file) that
-appears inside a log. Each row stores a pinned `ref_value` (and pinned SHA
-where applicable) so the embed remains stable even if the source moves.
+Meant to index the GitHub embeds in each log. Nothing writes this table today;
+`GET /api/logs/by-github-ref` is its only reader. The embeds themselves keep
+their pinned ref in the document HTML.
 
 | Column         | Type                    | Notes                                      |
 |----------------|-------------------------|--------------------------------------------|
@@ -620,7 +665,7 @@ where applicable) so the embed remains stable even if the source moves.
 | `ref_value`    | VARCHAR(500)            | File path / issue number / PR number / SHA |
 | `pinned_sha`   | VARCHAR(64)             | Optional commit SHA the embed is pinned to |
 | `branch`       | VARCHAR(255)            | Branch the embed was captured from         |
-| `last_seen_at` | TIMESTAMP NULL          | Updated when the embed is rendered         |
+| `last_seen_at` | TIMESTAMP NULL          |                                            |
 | `created_at`   | TIMESTAMP               |                                            |
 
 **Indexes:** `(log_id)`, `(repo_owner, repo_name, embed_type)`.
@@ -672,6 +717,7 @@ allocates after that point are allocated in commit order. Created by
         ──< github_pr_sessions        (long-lived PR session state)
 
    users ──< sessions
+         ──< user_identities
          ──< oauth_accounts
          ──< permissions
          ──< password_reset_tokens
@@ -720,6 +766,14 @@ each compose file. The current set:
 | `2026-09-27-who-may-see-doc-images.sql` | `doc_images` table (then run `npm run backfill:doc-images` once) |
 | `2026-09-28-webhooks.sql` | `webhook_subscriptions`, `webhook_events` and `webhook_deliveries` tables |
 | `2026-10-10-webhook-sequence-lock.sql` | `webhook_sequence_lock`, the one-row table an emit locks so outbox ids are allocated in commit order |
+| `2026-10-11-user-identities.sql` | `user_identities`, `sessions.identity_id` and `provider_sid`, `oidc` in the provider `CHECK` |
+| `2026-10-12-identity-last-signin-email.sql` | `user_identities.email_at_last_signin` |
+| `2026-10-12-user-deactivation.sql` | `users.deactivated_at` |
+| `2026-10-13-session-id-token.sql` | `sessions.oidc_id_token` |
+| `2026-10-14-session-rotation.sql` | `sessions.signed_in_at` and `rotated_from` |
+| `2026-10-15-invitation-grants-admin.sql` | `user_invitations.grants_admin` (dropped again by 2026-10-17) |
+| `2026-10-16-invitation-revoked.sql` | `user_invitations.revoked_at` (dropped again by 2026-10-17) |
+| `2026-10-17-remove-sibling-connection.sql` | expires revoked and admin-granting invitations, deletes `env` webhook subscriptions, drops `grants_admin` and `revoked_at` |
 
 > **Rule:** any column or table added as a migration must also be present
 > in `init.sql`. Both must stay in sync — fresh installs and existing
@@ -734,7 +788,7 @@ each compose file. The current set:
 
 ## Key Design Notes
 
-- **Invite-only signups:** New users must have a matching `user_invitations` token. No public registration.
+- **Invite-only signups:** Password sign-up needs a matching `user_invitations` token. No public registration.
 - **JSON access arrays:** `read_access` and `write_access` on `archives` store arrays of user IDs. This avoids a separate join table for common cases and keeps access queries compact.
 - **Access cascade:** A workspace owner, squad owner, or archive creator always has full access — access arrays are supplemental grants, not the only mechanism. See the [access control doc](./access-control.md) for full resolution order.
 - **Generated column for search:** `plain_content` on `logs` is a STORED generated column that strips HTML. The `FULLTEXT` index runs on this column plus `title`, enabling boolean mode relevance-ranked search without a separate search service.
