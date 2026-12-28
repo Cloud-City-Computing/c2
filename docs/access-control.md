@@ -129,6 +129,10 @@ Separate from access to specific content, users have a row in the `permissions` 
 | `create_archive`| Can create new archives                      |
 | `create_log`    | Can create documents (TRUE by default)       |
 
+Only an administrator can change these flags (`PUT /api/admin/users/:id/permissions`, or
+`PUT /api/permissions/:userId`). They apply across the whole instance, so a workspace owner cannot set them,
+for members or for themselves.
+
 **A global flag means "may create", never "may create anywhere."** The workspace
 is the tenant boundary. A caller who supplies a workspace or squad id has to be
 inside that workspace first: its owner, or a member of one of its squads. Admins

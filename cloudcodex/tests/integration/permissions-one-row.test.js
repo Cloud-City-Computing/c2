@@ -10,7 +10,7 @@
  * https://cloudcitycomputing.com
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import request from 'supertest';
@@ -32,6 +32,7 @@ import {
   throwawaySchemaName,
 } from './mysql-admin.js';
 import { UNDO_ON_INIT_SQL } from './pre-runner-state.js';
+import { SERVER, childEnv, freePort, killChildren, spawn, startServerOnFreePort } from './server-child.js';
 
 const MIGRATION = '2026-10-18-permissions-one-row-per-user.sql';
 const KEY = 'uq_permissions_user';
@@ -85,6 +86,48 @@ describe('saving global permissions over the real schema', () => {
 
     expect(results.map(r => r.status)).toEqual([200, 200]);
     expect(await rowsFor(user.id)).toEqual([{ create_squad: 1, create_archive: 1, create_log: 1 }]);
+  });
+
+  it('PUT /api/permissions/:userId refuses a workspace owner, for a member and for themselves', async () => {
+    const owner = await account('perm_owner');
+    const member = await account('perm_member');
+    const ws = await c2_query('INSERT INTO workspaces (name, owner_id) VALUES (?, ?)', ['perm-ws', owner.id]);
+    const squad = await c2_query('INSERT INTO squads (workspace_id, name, created_by) VALUES (?, ?, ?)', [
+      ws.insertId,
+      'perm-squad',
+      owner.id,
+    ]);
+    for (const { id } of [owner, member]) {
+      await c2_query('INSERT INTO squad_members (squad_id, user_id) VALUES (?, ?)', [squad.insertId, id]);
+      await c2_query(
+        'INSERT INTO permissions (user_id, create_squad, create_archive, create_log) VALUES (?, FALSE, FALSE, FALSE)',
+        [id]
+      );
+    }
+
+    for (const target of [member, owner]) {
+      const res = await request(app)
+        .put(`/api/permissions/${target.id}`)
+        .set(owner.auth)
+        .send({ create_squad: true, create_archive: true, create_log: true });
+      expect(res.status).toBe(403);
+      expect(await rowsFor(target.id)).toEqual([NONE]);
+    }
+  });
+
+  it.each([[0], [null], ['']])('create_log sent as %j grants nothing, with or without a row', async (value) => {
+    const tag = JSON.stringify(value).replace(/\W/g, 'e') || 'x';
+    const admin = await account(`perm_adm_${tag}`, { admin: true });
+    const without = await account(`perm_new_${tag}`);
+    const withRow = await account(`perm_old_${tag}`);
+    await createDefaultPermissions(withRow.id);
+
+    for (const target of [without, withRow]) {
+      const res = await request(app).put(`/api/permissions/${target.id}`).set(admin.auth).send({ create_log: value });
+      expect(res.status).toBe(200);
+      const [row] = await rowsFor(target.id);
+      expect(row.create_log).toBe(0);
+    }
   });
 
   it('PUT /api/permissions/:userId changes only the fields it is sent', async () => {
@@ -176,4 +219,45 @@ describe(`${MIGRATION} on an install that already holds duplicate rows`, () => {
       await conn.end();
     }
   });
+});
+
+describe('booting server.js on an install that has not run the migration', () => {
+  afterEach(killChildren);
+
+  it('refuses to listen and names the migration, then boots once it has run', async () => {
+    const { conn, query, schema } = await installBeforeThisMigration();
+    const admin = { username: 'boot_admin', password: 'Boot-Passw0rd!', email: 'boot_admin@example.com' };
+    try {
+      const port = await freePort();
+      const run = spawn(SERVER, childEnv({
+        NODE_ENV: 'production',
+        PORT: String(port),
+        APP_URL: `http://127.0.0.1:${port}`,
+        ADMIN_USERNAME: admin.username,
+        ADMIN_PASSWORD: admin.password,
+        ADMIN_EMAIL: admin.email,
+        DB_NAME: schema,
+      }));
+      let timer;
+      const ended = await Promise.race([
+        run.closed,
+        new Promise((resolve) => { timer = setTimeout(() => resolve(null), 30_000); }),
+      ]);
+      clearTimeout(timer);
+
+      expect(ended, `server.js kept running:\n${run.out.stdout}`).not.toBeNull();
+      expect(ended.code).toBe(1);
+      expect(ended.stderr).toContain(`permissions.${KEY} (${MIGRATION})`);
+      // It stopped before the admin sync wrote anything.
+      expect(await query('SELECT id FROM users')).toEqual([]);
+
+      await runMigrations({ query, dir: MIGRATIONS_DIR, log: () => {} });
+      await killChildren();
+      await startServerOnFreePort(admin, { DB_NAME: schema });
+    } finally {
+      await killChildren();
+      await dropSchema(conn, schema);
+      await conn.end();
+    }
+  }, 120_000);
 });

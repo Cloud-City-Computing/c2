@@ -1075,59 +1075,50 @@ describe('Auth Routes', () => {
   // ── PUT /api/permissions/:userId ──────────────────────────
 
   describe('PUT /api/permissions/:userId', () => {
-    it('updates existing permissions as workspace owner', async () => {
+    const ADMIN = { ...TEST_USER, is_admin: true };
+    const put = (userId, body) =>
+      request(app).put(`/api/permissions/${userId}`).set('Authorization', 'Bearer valid-token').send(body);
+
+    it.each([
+      ['a member of their workspace', 99],
+      ['themselves', TEST_USER.id],
+    ])('refuses a non-admin workspace owner acting on %s, writing nothing', async (_who, target) => {
       mockAuthenticated();
-      c2_query
-        .mockResolvedValueOnce([{ 1: 1 }])  // workspace link exists
-        .mockResolvedValueOnce([]);           // upsert
+      c2_query.mockResolvedValue([{ 1: 1 }]); // they own a workspace the target is in
 
-      const res = await request(app)
-        .put('/api/permissions/99')
-        .set('Authorization', 'Bearer valid-token')
-        .send({ create_squad: true });
+      const res = await put(target, { create_squad: true });
 
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
+      expect(res.status).toBe(403);
+      expect(c2_query).not.toHaveBeenCalled();
     });
 
     it('writes one upsert that updates only the fields sent', async () => {
-      mockAuthenticated();
-      c2_query
-        .mockResolvedValueOnce([{ 1: 1 }])  // workspace link
-        .mockResolvedValueOnce([]);          // upsert
+      mockAuthenticated(ADMIN);
+      c2_query.mockResolvedValueOnce([]);
 
-      const res = await request(app)
-        .put('/api/permissions/99')
-        .set('Authorization', 'Bearer valid-token')
-        .send({ create_archive: false });
+      const res = await put(99, { create_archive: false });
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
-      const [sql, params] = c2_query.mock.calls[1];
+      const [sql, params] = c2_query.mock.calls[0];
       expect(sql).toMatch(/ON DUPLICATE KEY UPDATE create_archive = \?$/);
       expect(params).toEqual([99, false, false, true, false]);
     });
 
-    it('rejects non-workspace-owner', async () => {
-      mockAuthenticated();
-      c2_query.mockResolvedValueOnce([]);  // no workspace link
+    it.each([[0], [null], [''], [false]])('never grants create_log sent as %j, on either path', async (value) => {
+      mockAuthenticated(ADMIN);
+      c2_query.mockResolvedValueOnce([]);
 
-      const res = await request(app)
-        .put('/api/permissions/99')
-        .set('Authorization', 'Bearer valid-token')
-        .send({ create_squad: true });
+      await put(99, { create_log: value });
 
-      expect(res.status).toBe(403);
+      // [user, the three inserted values, the updated value]
+      expect(c2_query.mock.calls[0][1]).toEqual([99, false, false, false, false]);
     });
 
     it('rejects with no permission fields', async () => {
-      mockAuthenticated();
-      c2_query.mockResolvedValueOnce([{ 1: 1 }]);  // workspace link
+      mockAuthenticated(ADMIN);
 
-      const res = await request(app)
-        .put('/api/permissions/99')
-        .set('Authorization', 'Bearer valid-token')
-        .send({});
+      const res = await put(99, {});
 
       expect(res.status).toBe(400);
       expect(res.body.message).toMatch(/no permission/i);

@@ -14,7 +14,7 @@ import { c2_query, generateSessionToken, getSessionProvider, getSessionProvenanc
 import { hashSessionToken } from '../services/session-token.js';
 import { sendEmail, isMailEnabled } from '../services/email.js';
 import { buildEmailChangeCodeEmail, buildEmailChangedNoticeEmail } from '../services/email-templates.js';
-import { requireAuth, requireLocalSignIn, extractSessionToken } from '../middleware/auth.js';
+import { requireAuth, requireLocalSignIn, extractSessionToken, requireAdmin } from '../middleware/auth.js';
 import { legacyCookieAllowed } from '../services/session-cookie.js';
 import { getOidcConfig } from '../services/oidc.js';
 import { endSessionUrlFor } from '../services/sign-out.js';
@@ -935,31 +935,17 @@ router.get('/permissions/:userId', requireAuth, asyncHandler(async (req, res) =>
 
 /**
  * PUT /api/permissions/:userId
- * Update a user's permissions (only workspace owners can update permissions for users in their workspaces)
+ * Update a user's global permissions (admins only). The flags apply across the
+ * whole instance, so owning a workspace gives no say over them.
  * Body: { create_squad?, create_archive?, create_log? }
  */
-router.put('/permissions/:userId', requireAuth, asyncHandler(async (req, res) => {
+router.put('/permissions/:userId', requireAuth, requireAdmin, asyncHandler(async (req, res) => {
   const { userId } = req.params;
   if (!isValidId(userId)) {
     return res.status(400).json({ success: false, message: 'Invalid userId' });
   }
 
   const targetId = Number(userId);
-
-  // Admins and workspace owners can update permissions
-  if (!req.user.is_admin) {
-    const [link] = await c2_query(
-      `SELECT 1 FROM squad_members tm
-       JOIN squads t ON tm.squad_id = t.id
-       JOIN workspaces o ON t.workspace_id = o.id
-       WHERE tm.user_id = ? AND o.owner_id = ?
-       LIMIT 1`,
-      [targetId, req.user.id]
-    );
-    if (!link) {
-      return res.status(403).json({ success: false, message: 'Only workspace owners can update permissions for users in their workspace' });
-    }
-  }
 
   const { create_squad, create_archive, create_log } = req.body;
   const fields = [];
@@ -978,7 +964,7 @@ router.put('/permissions/:userId', requireAuth, asyncHandler(async (req, res) =>
   await c2_query(
     `INSERT INTO permissions (user_id, create_squad, create_archive, create_log) VALUES (?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE ${fields.join(', ')}`,
-    [targetId, Boolean(create_squad), Boolean(create_archive), create_log !== false, ...params]
+    [targetId, Boolean(create_squad), Boolean(create_archive), create_log === undefined || Boolean(create_log), ...params]
   );
 
   res.json({ success: true });

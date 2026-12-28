@@ -9,19 +9,29 @@
 --
 -- The newest (highest id) for each user. It holds the latest saved value of
 -- all three flags: an admin save inserted a new row carrying all three, and
--- PUT /api/permissions/:userId updates EVERY row of the user (inserting only
--- when there is none), so every later change reached the newest row too.
+-- PUT /api/permissions/:userId updated EVERY row of the user (inserting only
+-- when there was none), so every later change reached the newest row too.
 -- The older rows are deleted. Rows with a NULL user_id belong to nobody and
 -- are left alone.
 --
--- This changes what is enforced for any user whose rows differ: from the
--- oldest row to the newest. Take a dump first. To list those users before
--- running it:
+-- ── REVIEW BEFORE YOU RUN IT ─────────────────────────────────────────────
 --
---   SELECT user_id FROM permissions WHERE user_id IS NOT NULL GROUP BY user_id
---    HAVING COUNT(DISTINCT CONCAT_WS(',', create_squad, create_archive, create_log)) > 1
+-- The latest save is not necessarily what was meant. The admin form reloaded
+-- the OLDEST row, so after a revocation it still showed the permission as
+-- granted, and saving it again for any other change put the permission back.
+-- This migration does not restore such a revocation. Take a dump, then list
+-- everyone who was saved more than once, oldest row first:
 --
--- A row edited by hand in SQL is the one case the rule above cannot see. If you
+--   SELECT p.user_id, u.email, p.id, p.create_squad, p.create_archive, p.create_log
+--     FROM permissions p JOIN users u ON u.id = p.user_id
+--    WHERE p.user_id IN (SELECT user_id FROM permissions GROUP BY user_id HAVING COUNT(*) > 1)
+--    ORDER BY p.user_id, p.id
+--
+-- The last row of each user is what will be enforced; the first is what is
+-- enforced today. Correct anything wrong in Admin, Users AFTER migrating.
+-- PUT /api/permissions/:userId changed rows in place and left no history, and
+-- workspace owners could call it, so also check the flags of every account
+-- afterwards. A row edited by hand in SQL is outside the rule above too: if you
 -- changed an older row that way, repeat the change after migrating.
 --
 -- Stop the app first: a save made by the old code between the two statements

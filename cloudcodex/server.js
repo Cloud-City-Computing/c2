@@ -13,7 +13,7 @@ import { sweepSocketSessions, startSocketSweep } from './services/socket-sweep.j
 import { endSessionsOutsideOidc } from './services/sessions-oidc-only.js';
 import { c2_query, openConnection, endPool } from './mysql_connect.js';
 import { ensureAdminUser, bootstrapInstance } from './routes/admin.js';
-import { missingReleaseColumns } from './services/release-schema.js';
+import { missingReleaseColumns, missingReleaseKeys } from './services/release-schema.js';
 import { parseAuthProviders } from './services/identity.js';
 import { localSignInEnabled } from './services/auth-providers.js';
 import { acquireInstanceLock } from './services/instance-lock.js';
@@ -190,11 +190,12 @@ if (mail.enabled) {
 // leaves the instance empty but usable, and because the guard is on an
 // empty database the next restart retries.
 // The migration runner is a separate step, so an app started before `npm run migrate` would read columns that
-// are not there yet. Refuse to listen, and name the migration; an unreadable schema is not refused (W6-CDX-9).
+// are not there yet, or upsert against a unique key that is not there. Refuse to listen, and name the migration;
+// an unreadable schema is not refused (W6-CDX-9).
 try {
-  const missing = await missingReleaseColumns();
-  if (missing && missing.length > 0) {
-    const names = missing.map(([table, column, file]) => `${table}.${column} (${file})`).join(', ');
+  const missing = [...(await missingReleaseColumns() ?? []), ...(await missingReleaseKeys() ?? [])];
+  if (missing.length > 0) {
+    const names = missing.map(([table, name, file]) => `${table}.${name} (${file})`).join(', ');
     console.error(
       `✖ The database is behind this release: ${names} is missing. Run \`npm run migrate\` from cloudcodex/ (or the ` +
       'compose `run --rm app npm run migrate`), then start the app again.'

@@ -18,8 +18,17 @@ initialises an empty data directory.
   Admin, Users added a row instead of replacing one, and the app kept reading the oldest. A revoked
   `create_squad`, `create_archive` or `create_log` stayed in effect.
   Migration `2026-10-18-permissions-one-row-per-user.sql` keeps each user's newest row (the latest save), deletes
-  the older ones and adds the key. **Upgrade note:** take a dump, stop the app, run `npm run migrate`. Revocations
-  saved earlier start to apply.
+  the older ones and adds the key. **Upgrade note:** take a dump and stop the app, then **review before
+  migrating**. The latest save is not always what was meant: the admin form reloaded the oldest row, so a later
+  save could have put an earlier revocation back, and the migration does not undo that. The migration file's
+  header has the query that lists the affected users. Run `npm run migrate`, correct what is wrong in Admin,
+  Users, and check every account's flags. The app now refuses to start until the migration has run.
+- **Only administrators can change global permissions.** `PUT /api/permissions/:userId` also allowed a workspace
+  owner to set the flags of any member of their squads, themselves included, and the flags apply across the whole
+  instance. It now answers 403 to everyone but an admin. **Upgrade note:** check for flags an owner set; an
+  integration that called this route as a workspace owner must use an admin account.
+- `PUT /api/permissions/:userId` no longer grants `create_log` when it is sent as `0`, `null` or `""` for a user
+  with no permissions row.
 
 ### Changed
 

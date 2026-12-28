@@ -185,7 +185,9 @@ any user with no `permissions` row. New users created through the normal paths
 get a row with **all three true** via `createDefaultPermissions`
 (`shared.js:207-212`), so the default only applies to rows that predate it or
 were made outside those paths. A user has at most one row
-(`uq_permissions_user`), so both writers are upserts.
+(`uq_permissions_user`), so both writers are upserts, and both are admin-only:
+`PUT /api/admin/users/:id/permissions` and `PUT /api/permissions/:userId`.
+`server.js` refuses to start without the key (`services/release-schema.js`).
 
 Note step 7 maps only two of the three flags (`permissions.js:114-117`). There
 is no squad-level fallback for `create_squad`, which is correct: squads are

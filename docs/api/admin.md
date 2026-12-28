@@ -121,9 +121,11 @@ Get the global permission flags for a user (`create_squad`, `create_archive`, `c
 
 ### `PUT /api/admin/users/:id/permissions`
 
-Update global permission flags for a user.
+Update global permission flags for a user. A flag left out is saved as false.
 
 **Body:** `{ create_squad?, create_archive?, create_log? }`
+
+`PUT /api/permissions/:userId` is the partial form (admins only too): it changes only the flags sent.
 
 ---
 
