@@ -12,6 +12,15 @@ initialises an empty data directory.
 
 ## [Unreleased]
 
+### Security
+
+- **Revoking a global permission now takes effect.** `permissions` had no unique key on `user_id`, so saving in
+  Admin, Users added a row instead of replacing one, and the app kept reading the oldest. A revoked
+  `create_squad`, `create_archive` or `create_log` stayed in effect.
+  Migration `2026-10-18-permissions-one-row-per-user.sql` keeps each user's newest row (the latest save), deletes
+  the older ones and adds the key. **Upgrade note:** take a dump, stop the app, run `npm run migrate`. Revocations
+  saved earlier start to apply.
+
 ### Changed
 
 - **The default From address names this instance's host (standalone review, PR 6).** A blank `SMTP_FROM` now sends

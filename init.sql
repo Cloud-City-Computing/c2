@@ -245,7 +245,10 @@ CREATE TABLE permissions (
   create_squad BOOLEAN DEFAULT FALSE,
   create_archive BOOLEAN DEFAULT FALSE,
   create_log BOOLEAN DEFAULT TRUE,
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  -- One row per user: the writers upsert against this key
+  -- (migrations/2026-10-18-permissions-one-row-per-user.sql).
+  UNIQUE KEY uq_permissions_user (user_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE squad_members (

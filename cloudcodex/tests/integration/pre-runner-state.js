@@ -18,6 +18,12 @@
  */
 
 export const UNDO_ON_INIT_SQL = Object.freeze({
+  '2026-10-18-permissions-one-row-per-user.sql':
+    // The index the file replaces is the one MySQL made for the foreign key, and MySQL drops it silently
+    // only while it is still that implicit one. So the key is remade, not swapped for a named index.
+    'ALTER TABLE permissions DROP FOREIGN KEY permissions_ibfk_1; ' +
+    'ALTER TABLE permissions DROP INDEX uq_permissions_user; ' +
+    'ALTER TABLE permissions ADD FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE',
   '2026-09-08-token-purpose.sql':
     'ALTER TABLE password_reset_tokens DROP CHECK chk_password_reset_tokens_purpose, DROP COLUMN purpose',
   '2026-09-25-oauth-one-link-per-provider.sql':

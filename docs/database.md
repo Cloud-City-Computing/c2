@@ -231,12 +231,12 @@ A team or group within a workspace. Squads own archives.
 
 ### `permissions`
 
-Global per-user permissions for top-level actions. One row per user.
+Global per-user permissions for top-level actions. One row per user, enforced by `uq_permissions_user`.
 
 | Column            | Type            | Notes                                         |
 |-------------------|-----------------|-----------------------------------------------|
 | `id`              | INT AUTO_INCREMENT PK |                                         |
-| `user_id`         | INT FK → users  | ON DELETE CASCADE                             |
+| `user_id`         | INT FK → users  | UNIQUE, ON DELETE CASCADE                     |
 | `create_squad`    | BOOLEAN         | Can create squads in any workspace            |
 | `create_archive`  | BOOLEAN         | Can create archives in any squad              |
 | `create_log`      | BOOLEAN         | Defaults to TRUE — can create documents       |
@@ -720,6 +720,7 @@ each compose file. The current set:
 | `2026-09-27-who-may-see-doc-images.sql` | `doc_images` table (then run `npm run backfill:doc-images` once) |
 | `2026-09-28-webhooks.sql` | `webhook_subscriptions`, `webhook_events` and `webhook_deliveries` tables |
 | `2026-10-10-webhook-sequence-lock.sql` | `webhook_sequence_lock`, the one-row table an emit locks so outbox ids are allocated in commit order |
+| `2026-10-18-permissions-one-row-per-user.sql` | `UNIQUE (user_id)` on `permissions`; deletes all but each user's newest row first |
 
 > **Rule:** any column or table added as a migration must also be present
 > in `init.sql`. Both must stay in sync — fresh installs and existing

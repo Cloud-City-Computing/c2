@@ -1079,8 +1079,7 @@ describe('Auth Routes', () => {
       mockAuthenticated();
       c2_query
         .mockResolvedValueOnce([{ 1: 1 }])  // workspace link exists
-        .mockResolvedValueOnce([{ id: 10 }]) // existing perms row
-        .mockResolvedValueOnce([]);           // UPDATE
+        .mockResolvedValueOnce([]);           // upsert
 
       const res = await request(app)
         .put('/api/permissions/99')
@@ -1091,12 +1090,11 @@ describe('Auth Routes', () => {
       expect(res.body.success).toBe(true);
     });
 
-    it('inserts permissions when none exist', async () => {
+    it('writes one upsert that updates only the fields sent', async () => {
       mockAuthenticated();
       c2_query
         .mockResolvedValueOnce([{ 1: 1 }])  // workspace link
-        .mockResolvedValueOnce([])           // no existing row
-        .mockResolvedValueOnce([]);          // INSERT
+        .mockResolvedValueOnce([]);          // upsert
 
       const res = await request(app)
         .put('/api/permissions/99')
@@ -1105,6 +1103,9 @@ describe('Auth Routes', () => {
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
+      const [sql, params] = c2_query.mock.calls[1];
+      expect(sql).toMatch(/ON DUPLICATE KEY UPDATE create_archive = \?$/);
+      expect(params).toEqual([99, false, false, true, false]);
     });
 
     it('rejects non-workspace-owner', async () => {

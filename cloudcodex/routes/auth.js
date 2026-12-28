@@ -973,22 +973,13 @@ router.put('/permissions/:userId', requireAuth, asyncHandler(async (req, res) =>
     return res.status(400).json({ success: false, message: 'No permission fields provided' });
   }
 
-  params.push(targetId);
-
-  // Upsert — create row if missing
-  const [existing] = await c2_query(
-    `SELECT id FROM permissions WHERE user_id = ? LIMIT 1`,
-    [targetId]
+  // Upsert against uq_permissions_user: a new row takes the defaults for the
+  // fields not sent, an existing row changes only the ones that were.
+  await c2_query(
+    `INSERT INTO permissions (user_id, create_squad, create_archive, create_log) VALUES (?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE ${fields.join(', ')}`,
+    [targetId, Boolean(create_squad), Boolean(create_archive), create_log !== false, ...params]
   );
-
-  if (existing) {
-    await c2_query(`UPDATE permissions SET ${fields.join(', ')} WHERE user_id = ?`, params);
-  } else {
-    await c2_query(
-      `INSERT INTO permissions (user_id, create_squad, create_archive, create_log) VALUES (?, ?, ?, ?)`,
-      [targetId, Boolean(create_squad), Boolean(create_archive), create_log !== false]
-    );
-  }
 
   res.json({ success: true });
 }));

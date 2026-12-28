@@ -50,6 +50,7 @@ tests/
 │   ├── mysql-admin.js      ← admin connection, build-from-init.sql, drop helpers, row holder, lock-wait poller
 │   ├── pre-runner-state.js ← per post-baseline migration: the SQL that undoes it on init.sql
 │   ├── migrate.test.js     ← the migration runner on a real database
+│   ├── permissions-one-row.test.js ← one permissions row per user: the writers, and the dedupe migration over duplicates
 │   ├── oauth-one-link-per-provider.test.js ← a migration's refusal over real rows, and the race it closes
 │   ├── oauth-google-two-factor.test.js ← Google never links a two-factor account by email; linked ones still sign in
 │   ├── oauth-google-two-factor-read-committed.test.js ← the same link interleaves with the app pool on READ COMMITTED
