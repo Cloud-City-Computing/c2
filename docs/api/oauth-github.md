@@ -153,7 +153,7 @@ List branches.
 
 Create a branch from a ref.
 
-**Body:** `{ name, fromRef }`
+**Body:** `{ name, from_ref }`
 
 ### `GET /api/github/repos/:owner/:repo/tree`
 
@@ -187,7 +187,7 @@ Delete a file via the Contents API.
 
 Rename a file (move within the same repo).
 
-**Body:** `{ fromPath, toPath, branch, message }`
+**Body:** `{ oldPath, newPath, message, branch }`
 
 ---
 
@@ -228,15 +228,15 @@ PR review-thread comments.
 
 ### `POST /api/github/repos/:owner/:repo/pulls/:number/comments`
 
-Post a PR review-thread comment.
+Post a PR review-thread comment. It is mirrored into the PR session's comments.
 
-**Body:** `{ body, path?, line?, side? }`
+**Body:** a new thread takes `{ body, commit_id, path, line, side? }` (`commit_id`, `path` and `line` are required; `side` defaults to `RIGHT`). A reply takes `{ body, in_reply_to }`.
 
 ### `POST /api/github/repos/:owner/:repo/pulls/:number/reviews`
 
 Submit a PR review.
 
-**Body:** `{ event: 'APPROVE'|'REQUEST_CHANGES'|'COMMENT', body? }`
+**Body:** `{ event: 'APPROVE'|'REQUEST_CHANGES'|'COMMENT', body?, comments? }`
 
 ---
 
@@ -246,7 +246,7 @@ Submit a PR review.
 
 Recent commits on a branch.
 
-**Query params:** `?ref=main&path=docs/`
+**Query params:** `?sha=main&path=docs/` (also `author`, `since`, `until`, `per_page`, `page`). The branch parameter is `sha`.
 
 ### `GET /api/github/repos/:owner/:repo/commits/:sha`
 
@@ -274,7 +274,7 @@ List releases.
 
 Create a release.
 
-**Body:** `{ tag_name, name, body, draft?, prerelease? }`
+**Body:** `{ tag_name, target_commitish?, name?, body?, draft?, prerelease? }`
 
 ---
 
@@ -316,7 +316,7 @@ Link metadata for a document, or `null` if unlinked.
 
 Create or replace the link.
 
-**Body:** `{ repoOwner, repoName, filePath, branch }`
+**Body:** `{ repo_owner, repo_name, file_path, branch, file_sha? }`
 
 ### `DELETE /api/github/link/:logId`
 
@@ -334,17 +334,25 @@ converted to sanitized HTML.
 
 ### `POST /api/github/link/:logId/push`
 
-Push the document's current Markdown to the linked file. Creates a commit
-on the link's configured branch.
+Push the document's current Markdown to the linked file, either as a commit on
+the link's configured branch or as a pull request.
+
+**Body:** `{ commit_message, branch_strategy?, pr_title?, pr_body? }`. `branch_strategy` is `direct` (default) or `pr`; `pr` requires `pr_title`.
 
 ### `POST /api/github/link/:logId/resolve`
 
 Mark a `conflict` state resolved after a manual merge.
 
+**Body:** `{ resolved_markdown, base_sha? }`
+
 ### `GET /api/logs/by-github-ref`
 
-Reverse lookup: given a GitHub `repoOwner/repoName/path`, find the linked
-log (if any) the current user can see.
+Look up documents the current user can read by the GitHub embeds recorded for
+them in `github_embed_refs`.
+
+**Query params:** `?repo=owner/name&kind=code|issue|pr|file&ref=<value>`, all required.
+
+Nothing writes `github_embed_refs` today, so this returns an empty `logs` list.
 
 ---
 
@@ -355,7 +363,7 @@ log (if any) the current user can see.
 Resolve an embedded code snippet to current content (used by the
 `GitHubCodeEmbed` Tiptap extension).
 
-**Query params:** `?repo_owner=&repo_name=&ref=&branch=&path=&from=&to=`
+**Query params:** `?owner=&repo=&path=&ref=&start=&end=` (`owner`, `repo` and `path` are required; `ref` defaults to `HEAD`)
 
 ---
 
@@ -379,7 +387,7 @@ left alone.
 One-shot single-file import — creates a fresh log from a GitHub file with
 the link pre-populated.
 
-**Body:** `{ archiveId, repoOwner, repoName, filePath, branch }`
+**Body:** `{ owner, repo, path, ref?, archive_id, title? }`
 
 ---
 

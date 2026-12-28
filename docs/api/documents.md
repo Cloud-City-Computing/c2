@@ -58,19 +58,20 @@ Create a new document inside an archive.
 ```json
 {
   "title": "New Document",
-  "parent_id": null,           // optional, nest under another log in this archive
-  "html_content": "<p></p>",   // optional initial content
-  "markdown_content": null     // optional
+  "parent_id": null            // optional, nest under another log in this archive
 }
 ```
 
-Requires the `create_log` permission (global, squad-level, or via workspace ownership).
+The new document is empty. Content is not accepted here: send it with
+`POST /api/save-document`.
+
+Requires the `create_log` permission (global, squad-level, or via workspace ownership) and write access to the archive.
 A `parent_id` must be a log in the same archive; otherwise `400`
 (`parent_id must be a log in this archive`). The upload route,
 `POST /api/archives/:archiveId/logs/upload`, applies the same rule to its
 `parent_id` field.
 
-**Response:** `{ success: true, logId }`
+**Response:** `201` with `{ success: true, logId }`
 
 ---
 
@@ -254,6 +255,6 @@ anonymous one, gets the same empty `404` with `Cache-Control: no-store`.
 
 ## Real-Time Collaboration
 
-Collaborative editing uses **WebSockets** rather than HTTP. See [services.md](../services.md#collaborative-editing) for a full description of the WebSocket protocol and architecture.
+Collaborative editing uses **WebSockets** rather than HTTP. See [services.md](../services.md#collaborative-editing-service) for a full description of the WebSocket protocol and architecture.
 
 The REST endpoints above handle content persistence; the WebSocket handles live peer-to-peer CRDT sync while a document is actively being edited.

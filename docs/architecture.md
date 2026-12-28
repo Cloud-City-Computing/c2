@@ -17,7 +17,8 @@ notification inbox.
 
 The whole product runs in **one Node process** in front of one MySQL
 container. There is no message broker, no separate WebSocket service, no
-external search index, no background job queue. This is a deliberate
+external search index, no external job queue (outbound webhooks use an outbox
+table in the same MySQL). This is a deliberate
 self-hosting choice — the cost of operating Cloud Codex should not require
 running a small data platform.
 
@@ -39,27 +40,30 @@ running a small data platform.
    │                       Node.js (single process)                     │
    │                                                                    │
    │   Express                                                          │
-   │     · 18 routers (auth, documents, archives, comments, search,     │
-   │       workspaces, squads, admin, oauth, github, favorites,         │
-   │       avatars, doc-images, upload, notifications, activity,        │
-   │       watches)                                                     │
+   │     · 19 /api routers: auth, search, archives, documents, upload,  │
+   │       workspaces, squads, comments, avatars, doc-images, admin,    │
+   │       oauth, oidc (only when configured), github, favorites,       │
+   │       notifications, activity, first-run, watches                  │
+   │     · plus /healthz and /readyz                                    │
    │     · helmet CSP + rate limiters + DOMPurify on input              │
    │     · ownership.js access SQL fragments — one cascade per check    │
    │                                                                    │
    │   WebSocket servers (attached to the same HTTP server)             │
-   │     · services/collab.js          — Yjs sync per /collab/:logId    │
+   │     · services/collab.js          - Yjs sync per /collab?logId=    │
    │     · services/user-channel.js    — push-only inbox channel        │
    │                                                                    │
    │   Background services                                              │
    │     · services/notifications.js   — coalesced fan-out funnel       │
    │     · services/email.js           — Nodemailer (SMTP)              │
-   │     · daily activity_log prune (>365 d)                            │
+   │     · webhook delivery worker (MySQL outbox, every 2 s)            │
+   │     · socket session sweep, webhook subscription refresh (1 min)   │
+   │     · daily prunes: activity_log (>365 d), webhooks, sessions      │
    └─────────┬──────────────────────────────────────────────────────────┘
-             │ mysql2 connection pool (size 10)
+             │ mysql2 connection pool (DB_POOL_SIZE, 10)
    ┌─────────▼──────────────────────────────────────────────────────────┐
-   │                          MySQL 8 (Docker)                           │
+   │                          MySQL 8 (Docker)                          │
    │                                                                    │
-   │   25 tables across the workspace → squad → archive → log → version │
+   │   30 tables across the workspace → squad → archive → log → version │
    │   hierarchy, plus notifications / watches / activity / GitHub      │
    │   sync tables. FULLTEXT index on logs(title, plain_content).       │
    └────────────────────────────────────────────────────────────────────┘
@@ -83,10 +87,13 @@ same process.
 
 ### Invite-Only User Registration
 
-There is no public signup page. An admin must issue an invitation via
-`POST /api/admin/invitations`, which sends a tokenized link. The sign-up
-form validates the token and associates the new account with the email the
-token was issued to. This keeps the user base controlled.
+There is no public signup page. An admin issues an invitation via
+`POST /api/admin/invitations`, which returns (and, with SMTP, emails) a
+tokenized link. The sign-up form validates the token and associates the new
+account with the email the token was issued to. Two external sign-ins also
+create accounts: Google sign-in auto-creates one for an address in
+`GOOGLE_OAUTH_DOMAIN`, and OIDC sign-in creates one only from an open
+invitation for the verified email ([sign-in.md](./sign-in.md)).
 
 ### Layered Access Control
 
@@ -112,12 +119,13 @@ Each document (`log`) has two content representations:
 
 | Column           | Written by                      | Purpose                                       |
 |------------------|---------------------------------|-----------------------------------------------|
-| `html_content`   | REST `POST /api/save-document`  | Human-readable; used for rendering and export |
+| `html_content`   | Explicit save and publish (WebSocket or REST), imports, GitHub pull, version restore | Human-readable; used for rendering and export |
 | `ydoc_state`     | WebSocket collab service        | Binary CRDT; used for live sync restore       |
 
 The CRDT state is authoritative for the "live" document while a session
 is active. The HTML state is persisted by the frontend autosave (every
-few seconds of inactivity) and on publish. On next open, the editor
+30 seconds while there are unsaved changes), by an explicit save and on
+publish. On next open, the editor
 loads from `html_content` and the CRDT state is restored in parallel.
 
 ### No Dedicated Search Service
@@ -156,7 +164,7 @@ auth + access-control machinery.
 ### REST: save a document
 
 ```
-   POST /api/save-document  { logId, htmlContent, plainContent }
+   POST /api/save-document  { doc_id, html_content, markdown_content }
        │
        ▼
    cors → helmet → JSON parse (2 MB limit)
@@ -168,14 +176,15 @@ auth + access-control machinery.
    asyncHandler(handler)
        │
        ▼
-   isValidId(logId)  + sanitizeHtml(htmlContent)
+   isValidId(doc_id)  + sanitizeHtml(html_content)
        │
        ▼
    writeAccessWhere('a')  + writeAccessParams(user)   ─────► archives
        │                                                     ◄────── 1 row?
        ▼
-   UPDATE logs SET html_content=?, plain_content=?, updated_at=NOW(),
-                   updated_by=?  WHERE id=? AND <writable>
+   UPDATE logs SET html_content=?, markdown_content=?, updated_at=NOW(),
+                   updated_by=?  WHERE id=?
+   (plain_content is a generated column; MySQL derives it)
        │
        ▼
    { success: true }
@@ -184,7 +193,7 @@ auth + access-control machinery.
 ### WebSocket: live edit a document
 
 ```
-   open WS /collab/:logId?token=…
+   open WS /collab?logId=…, then send {type:'auth', token}
        │
        ▼
    validateAndAutoLogin(token)  + readAccessWhere('a')
@@ -215,8 +224,9 @@ auth + access-control machinery.
 cloudcodex/                  — Application root
 ├── app.js                   — Express app setup (middleware, route mounting)
 ├── server.js                — Entry point: starts HTTP + 2 WS servers,
-│                              checks SMTP if set, bootstraps admin, schedules
-│                              the daily activity_log prune
+│                              checks config, takes the instance lock, checks
+│                              SMTP if set, bootstraps admin, starts the
+│                              webhook worker, socket sweep and daily prunes
 ├── mysql_connect.js         — DB pool, session management, c2_query()
 ├── middleware/
 │   ├── auth.js              — requireAuth, requireAdmin
@@ -240,6 +250,10 @@ cloudcodex/                  — Application root
 │   ├── doc-images.js        - document image upload (into a document)
 │   ├── doc-images-serve.js  - /doc-images, served to readers only
 │   ├── upload.js            — document import (HTML/MD/PDF/DOCX)
+│   ├── oidc.js              - OIDC sign-in and back-channel logout
+│   ├── first-run.js         - first-run welcome
+│   ├── health.js            - /healthz and /readyz
+│   ├── webhooks.js          - /api/admin/webhooks
 │   └── helpers/
 │       ├── shared.js        — validators, asyncHandler, sanitizeHtml
 │       ├── ownership.js     — SQL fragments for access control
@@ -251,7 +265,10 @@ cloudcodex/                  — Application root
 │   ├── notifications.js     — coalesced inbox + WS push + email funnel
 │   ├── user-channel.js      — push-only WS for inbox updates
 │   ├── email.js             — Nodemailer wrapper
-│   └── email-templates.js   — subject/text/html builders per type
+│   ├── email-templates.js   - subject/text/html builders per type
+│   └── …                    - sign-in, session, sign-out, webhook and
+│                              operations modules (services.md)
+├── scripts/                 - migrate.js, backfill-doc-images.js
 ├── public/
 │   ├── avatars/             — uploaded user avatars
 │   └── doc-images/          — extracted document images
@@ -279,7 +296,7 @@ cloudcodex/                  — Application root
 | [Vite](https://vite.dev) 7                    | Build tool and dev server            |
 | [Tiptap](https://tiptap.dev) 3                | Headless rich text editor (ProseMirror) |
 | [Yjs](https://yjs.dev) + y-protocols          | CRDT for real-time sync              |
-| [Lowlight](https://github.com/wooorm/lowlight)| Syntax highlighting (25 languages)   |
+| [Lowlight](https://github.com/wooorm/lowlight)| Syntax highlighting (24 languages)   |
 | [marked](https://marked.js.org)               | Markdown → HTML                      |
 | [Turndown](https://github.com/mixmark-io/turndown) | HTML → Markdown                 |
 
@@ -336,7 +353,7 @@ Copy `.env.example` to `.env`. See [getting-started.md](./getting-started.md)
 for the full annotated walkthrough. Required at minimum: DB credentials and
 the admin super-user, plus `APP_URL` in production. Optional: SMTP (without it
 invitations show a link to copy, and password reset, email two-factor codes and
-notification emails are off), Google and GitHub OAuth.
+notification emails are off), Google and GitHub OAuth, OIDC.
 
 ---
 
@@ -346,7 +363,7 @@ notification emails are off), Google and GitHub OAuth.
 |----------|----------|
 | [getting-started.md](./getting-started.md) | Local setup, env, scripts, seed data |
 | [features.md](./features.md) | Every major capability |
-| [database.md](./database.md) | Full schema reference (25 tables) |
+| [database.md](./database.md) | Full schema reference (30 tables) |
 | [access-control.md](./access-control.md) | Permission resolution flowchart |
 | [services.md](./services.md) | Collab WS, notifications, email, DB module, middleware |
 | [notifications.md](./notifications.md) | Notifications subsystem deep-dive |
@@ -364,3 +381,8 @@ notification emails are off), Google and GitHub OAuth.
 | [api/activity-watches.md](./api/activity-watches.md) | Activity feed + watches |
 | [api/admin.md](./api/admin.md) | Admin panel endpoints |
 | [api/oauth-github.md](./api/oauth-github.md) | OAuth + 40+ GitHub proxy endpoints |
+| [api/webhooks.md](./api/webhooks.md) | Outbound webhook events, envelope and signature |
+| [sign-in.md](./sign-in.md) | OIDC sign-in setup |
+| [stability.md](./stability.md) | What is promised across releases |
+| [maps/](./maps/README.md) | Mechanism-level maps of the code |
+| [specs/](./specs/README.md) | Current specs and roadmap |

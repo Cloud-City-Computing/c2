@@ -2,26 +2,27 @@
 ╔════════════════════════════════════════════════════════════════════════════╗
 ║                                                                            ║
 ║   TESTING                                                                  ║
-║   Vitest 4 + Supertest + jsdom: 1661 tests across 79 files, no services.   ║
+║   Vitest 4 + Supertest + jsdom: the default suite needs no services.       ║
 ║                                                                            ║
 ╚════════════════════════════════════════════════════════════════════════════╝
 ```
 
 # Testing
 
-Cloud Codex has **1661 tests across 79 files** and runs the entire suite in
-under 30 seconds with no MySQL, no SMTP, and no network. Backend tests use
+Cloud Codex runs its default suite with no MySQL, no SMTP, and no network.
+Backend tests use
 **Vitest 4** + **Supertest** with the database, email transport, and
 filesystem globally mocked. Frontend tests use **Vitest** + **jsdom** +
 `@testing-library/react`.
 
 ```bash
 cd cloudcodex
-npm test               # both projects
-npm run test:watch     # both projects, watch mode
+npm test               # the three default projects
+npm run test:watch     # the same, watch mode
 npm run test:backend   # backend project only
 npm run test:frontend  # frontend project only
-npm run test:coverage  # both + v8 coverage report (HTML + lcov + text)
+npm run test:design    # design gates only
+npm run test:coverage  # default projects + v8 coverage report (HTML + lcov + text)
 npm run test:integration  # opt-in: the live-MySQL project (needs a server, see below)
 ```
 
@@ -129,15 +130,17 @@ external dependencies:
 
 - `mysql_connect.js` → in-memory `c2_query` mock (fixtures stub queries)
 - `services/email.js` → `sendEmail` recorded, never sent
-- `sharp` → image transforms become no-ops (returns the input buffer)
-- `fs` writes for avatars / doc-images → recorded but never hit disk
+- `sharp` → a stub whose `resize`, `webp` and `toFile` do nothing
+- `fs/promises` → only `mkdir` and `unlink` are mocked; a test that reaches
+  `stat`, `readFile` or `writeFile` mocks those itself
 
 `tests/setup.frontend.js` (frontend) registers `@testing-library/jest-dom`
 matchers and resets `localStorage`, `sessionStorage`, and the DOM between
 tests.
 
-`tests/helpers.js` exports common fixtures (`TEST_USER`, `ADMIN_USER`) and
-auth helpers (`mockAuthenticated`, `mockUnauthenticated`, `resetMocks`).
+`tests/helpers.js` exports common fixtures (`TEST_USER`, `TEST_USER_2`) and
+auth helpers (`mockAuthenticated`, `mockUnauthenticated`, `resetMocks`). There is
+no admin fixture: pass `{ ...TEST_USER, is_admin: true }`.
 
 See [`cloudcodex/tests/README.md`](../cloudcodex/tests/README.md) for the
 full set of patterns and examples.
@@ -149,7 +152,8 @@ full set of patterns and examples.
 `vitest.config.js` enforces per-glob coverage thresholds. The **global
 floor** is set just below the currently achieved coverage so normal churn
 doesn't block CI, but a meaningful regression will. **Security-critical
-modules** are locked at higher floors:
+modules** are locked at higher floors. The table is a selection;
+`vitest.config.js` is the full list:
 
 | Glob                      | Lines | Statements | Branches | Functions |
 |---------------------------|-------|------------|----------|-----------|
@@ -174,8 +178,8 @@ modules** are locked at higher floors:
 | `src/userPrefs.js`        |  95   |  95        |  80      |  95       |
 | `src/lib/**`              |  90   |  90        |  70      |  80       |
 
-Hooks and other frontend modules each have their own targeted floors —
-see `vitest.config.js` for the canonical list.
+Other routes, services, scripts, framework files, hooks and frontend modules
+have their own floors in `vitest.config.js`.
 
 > The global floor is intentionally low because pages (`src/pages/*`) and
 > some heavy components are unmeasured. **Don't read it as the project's

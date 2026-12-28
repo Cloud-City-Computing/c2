@@ -29,6 +29,12 @@ initialises an empty data directory.
   integration that called this route as a workspace owner must use an admin account.
 - `PUT /api/permissions/:userId` no longer grants `create_log` when it is sent as `0`, `null` or `""` for a user
   with no permissions row.
+- **Production dependencies upgraded past the current `npm audit` advisories.** `dompurify` 3.5.0, `mammoth` 1.12.3,
+  `multer` 2.5.0, `mysql2` 3.25.0, `nodemailer` 10.1.4, `react-router-dom` 7.18.5 and `ws` 8.23.0, plus transitive
+  updates in the lockfile. `html-to-docx` has no release that drops its old `domutils`, so an `overrides` entry puts
+  `domutils` 4 under `html-to-vdom`, outside the range that package declares. DOCX export only uses the HTML parser,
+  which is unchanged. Behaviour to know about: `mysql2` now rejects a statement given more bind parameters than it has
+  placeholders, and the JSON body parser now also accepts `zstd` request bodies.
 
 ### Changed
 

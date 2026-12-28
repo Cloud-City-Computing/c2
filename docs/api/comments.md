@@ -75,7 +75,9 @@ Fetch all comments on a document, with their replies and user info.
           "user_id": 1,
           "content": "Agreed, will expand.",
           "created_at": "...",
-          "user_name": "alice"
+          "updated_at": "...",
+          "user_name": "alice",
+          "user_email": "alice@example.com"
         }
       ]
     }
@@ -111,7 +113,7 @@ Create a new comment on a document.
 
 `tag`, `selection_start`, `selection_end`, and `selected_text` are all optional. Maximum content length is 10,000 characters.
 
-**Response:** `201` with the created comment object (including an empty `replies` array).
+**Response:** `201` with `{ comment }`, the created comment including an empty `replies` array.
 
 ---
 
@@ -125,17 +127,29 @@ Edit a comment's content or tag. **Only the original author** can edit.
 
 ### `DELETE /api/comments/:commentId`
 
-Delete a comment and all its replies. Only the author or a document write-access holder can delete.
+Delete a comment and all its replies. **Only the original author** can delete.
 
 ---
 
-### `PATCH /api/comments/:commentId/status`
+### `DELETE /api/logs/:logId/comments`
 
-Change a comment's status (resolve or dismiss).
+Delete every comment on a document. Requires write access to the document.
 
-**Body:** `{ status: 'resolved' | 'dismissed' | 'open' }`
+---
 
-Requires write access to the document. Sets `resolved_by` and `resolved_at` when transitioning to `resolved`.
+### `POST /api/comments/:commentId/resolve`
+
+Resolve or dismiss a comment. Read access to the document is enough.
+
+**Body:** `{ status: 'resolved' | 'dismissed' }`
+
+Sets `resolved_by` and `resolved_at` for either status.
+
+---
+
+### `POST /api/comments/:commentId/reopen`
+
+Set a resolved or dismissed comment back to `open` and clear `resolved_by` and `resolved_at`. Read access to the document is enough.
 
 ---
 
@@ -143,20 +157,12 @@ Requires write access to the document. Sets `resolved_by` and `resolved_at` when
 
 Add a reply to a comment. Any user with read access to the document can reply.
 
-**Body:** `{ content }` — max 10,000 characters.
+**Body:** `{ content }`, at most 10,000 characters.
 
-**Response:** `201` with the created reply object.
-
----
-
-### `PUT /api/comments/:commentId/replies/:replyId`
-
-Edit a reply. Author only.
-
-**Body:** `{ content }`
+**Response:** `201` with `{ reply }`.
 
 ---
 
-### `DELETE /api/comments/:commentId/replies/:replyId`
+### `DELETE /api/replies/:replyId`
 
-Delete a reply. Author or document write-access holder.
+Delete a reply. Author only. There is no route that edits a reply.
